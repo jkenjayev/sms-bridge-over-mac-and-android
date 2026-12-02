@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Call control: incoming calls show on the Mac with Answer, Decline and Hang up, and the Mac can dial from the phone. The voice stays on the phone.
 - Mac: web links in messages are clickable and open in the default browser (http/https only, validated in Rust).
 - Choose the connection in both apps: Wi-Fi, USB or Bluetooth. The chosen link is used first, the others are a fallback, and the relay is last.
 - Bluetooth LE link (phone advertises, Mac connects) with chunked frames.

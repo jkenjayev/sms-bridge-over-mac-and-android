@@ -39,10 +39,53 @@ pub enum Payload {
         #[serde(default)]
         error: Option<String>,
     },
+    /// Phone -> Mac: a phone call changed state. Only call control travels over the link;
+    /// the voice itself stays on the phone.
+    CallState {
+        call_id: String,
+        phase: CallPhase,
+        incoming: bool,
+        #[serde(default)]
+        address: Option<String>,
+        #[serde(default)]
+        contact_name: Option<String>,
+    },
+    /// Mac -> phone: answer, decline or end the current call, or dial a number.
+    CallAction {
+        action: CallCommand,
+        #[serde(default)]
+        address: Option<String>,
+    },
     /// Mac -> phone: pairing accepted.
     PairOk { mac_name: String },
     Ping,
     Pong,
+}
+
+/// Where a call is in its life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallPhase {
+    Ringing,
+    Active,
+    Ended,
+    Missed,
+}
+
+impl CallPhase {
+    /// True while the call still needs attention (ringing or in progress).
+    pub fn is_live(self) -> bool {
+        matches!(self, CallPhase::Ringing | CallPhase::Active)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallCommand {
+    Answer,
+    Decline,
+    Hangup,
+    Dial,
 }
 
 impl Envelope {
@@ -121,6 +164,30 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(missing_name.payload, Payload::SmsReceived { contact_name: None, .. }));
+    }
+
+    #[test]
+    fn call_messages_wire_format() {
+        let state: Envelope = serde_json::from_str(
+            r#"{"id":"x","ts":5,"type":"call_state","call_id":"c1","phase":"ringing","incoming":true,"address":"+1234"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            state.payload,
+            Payload::CallState {
+                call_id: "c1".into(),
+                phase: CallPhase::Ringing,
+                incoming: true,
+                address: Some("+1234".into()),
+                contact_name: None,
+            }
+        );
+        let action = Envelope::new(Payload::CallAction { action: CallCommand::Dial, address: Some("+1234".into()) });
+        let json = serde_json::to_value(&action).unwrap();
+        assert_eq!(json["type"], "call_action");
+        assert_eq!(json["action"], "dial");
+        assert!(serde_json::from_str::<Envelope>(r#"{"id":"x","ts":5,"type":"call_action","action":"explode"}"#).is_err());
+        assert!(CallPhase::Active.is_live() && !CallPhase::Missed.is_live());
     }
 
     #[test]

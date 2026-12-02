@@ -5,12 +5,15 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CompletableDeferred
@@ -101,6 +104,20 @@ class BridgeService : Service() {
     private lateinit var sender: SmsSender
     @Volatile private var pairing: StoredPairing? = null
     private var discovery: LanDiscovery? = null
+    private val callTracker = CallTracker { BridgeCrypto.b64(BridgeCrypto.randomBytes(12)) }
+    private lateinit var callControl: CallControl
+    private val phoneStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
+            @Suppress("DEPRECATION")
+            val number = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+            val update = synchronized(callTracker) { callTracker.onPhoneState(intent.getStringExtra(TelephonyManager.EXTRA_STATE), number) } ?: return
+            scope.launch {
+                val name = update.address?.let { Contacts.nameFor(this@BridgeService, it) }
+                sendLive(Envelopes.callState(update, name))
+            }
+        }
+    }
 
     /** The open link to the Mac, whichever kind it is. */
     private interface ActiveLink {
@@ -125,6 +142,10 @@ class BridgeService : Service() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification("Starting…"), type)
         sender = SmsSender(this) { requestId, ok, error -> enqueue(Envelopes.sendResult(requestId, ok, error)) }
         sender.start()
+        callControl = CallControl(this)
+        ContextCompat.registerReceiver(
+            this, phoneStateReceiver, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         Inbox.listener = { scope.launch { drainInbox() } }
         // Switching links in the app drops the current one; the loop then starts with the new choice.
         scope.launch { linkMode.drop(1).collect { link?.close() } }
@@ -151,6 +172,7 @@ class BridgeService : Service() {
         link?.close()
         discovery?.stop()
         sender.stop()
+        runCatching { unregisterReceiver(phoneStateReceiver) }
         scope.cancel()
         super.onDestroy()
     }
@@ -173,6 +195,17 @@ class BridgeService : Service() {
             outbox.addLast(sealed)
         }
         flush()
+    }
+
+    /**
+     * Sends right now or not at all. Call updates go stale in seconds, so they are never queued:
+     * a "ringing" that arrives after the call ended would only confuse the Mac.
+     */
+    private fun sendLive(json: String) {
+        val p = pairing ?: return
+        if (!p.confirmed) return
+        val sealed = Frames.sealed(BridgeCrypto.seal(p.sessionKey, json.toByteArray(), BridgeCrypto.aad(p.pid)))
+        link?.send(sealed)
     }
 
     private fun flush() {
@@ -338,8 +371,23 @@ class BridgeService : Service() {
                 json.optString("address"),
                 json.optString("body"),
             )
+            "call_action" -> handleCallAction(json.optString("action"), json.optString("address"))
             "ping" -> enqueue(Envelopes.pong())
             else -> {}
+        }
+    }
+
+    /** The Mac asked to answer, decline, end or dial. Checked against the real call state first. */
+    private fun handleCallAction(action: String, address: String) {
+        when (action) {
+            "answer" -> if (synchronized(callTracker) { callTracker.isRinging }) callControl.answer()
+            "decline", "hangup" -> if (synchronized(callTracker) { callTracker.isLive }) callControl.hangup()
+            "dial" -> {
+                val number = address.filterNot { it == ' ' || it == '-' || it == '(' || it == ')' }
+                if (synchronized(callTracker) { callTracker.isLive } || !CallControl.NUMBER.matches(number)) return
+                synchronized(callTracker) { callTracker.expectOutgoing(number) }
+                callControl.dial(number)
+            }
         }
     }
 

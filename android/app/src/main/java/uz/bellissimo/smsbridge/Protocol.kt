@@ -43,6 +43,17 @@ object Envelopes {
             .apply { if (error != null) put("error", error) }
             .toString()
 
+    fun callState(update: CallUpdate, contactName: String?): String =
+        base("call_state")
+            .put("call_id", update.callId)
+            .put("phase", update.phase.wire)
+            .put("incoming", update.incoming)
+            .apply {
+                if (update.address != null) put("address", update.address)
+                if (contactName != null) put("contact_name", contactName)
+            }
+            .toString()
+
     fun ping(): String = base("ping").toString()
     fun pong(): String = base("pong").toString()
 }

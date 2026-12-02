@@ -6,7 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const state = { messages: [], selected: null, status: null };
+const state = { messages: [], selected: null, status: null, call: null, hiddenCall: null };
 
 const linkLabels = {
   wifi: "Connected over Wi-Fi",
@@ -248,6 +248,57 @@ function codeChip(message) {
   return chip;
 }
 
+// ----- Calls: the phone carries the call and the voice; the Mac only controls it. -----
+let callTimer = null;
+
+function callName(call) {
+  return call.contact_name || call.address || "Unknown number";
+}
+
+function renderCall() {
+  const call = state.call;
+  const banner = $("call-banner");
+  const visible = Boolean(call) && call.call_id !== state.hiddenCall;
+  banner.hidden = !visible;
+  clearTimeout(callTimer);
+  if (!visible) return;
+  const ringing = call.phase === "ringing";
+  const active = call.phase === "active";
+  $("call-status").textContent = ringing ? "Incoming call" : active ? "On a call" : call.phase === "missed" ? "Missed call" : "Call ended";
+  $("call-who").textContent = callName(call);
+  $("call-note").textContent = active || ringing ? "The voice stays on your phone." : "";
+  $("call-answer").hidden = !(ringing && call.incoming);
+  $("call-decline").hidden = !ringing;
+  $("call-hangup").hidden = !active;
+  banner.dataset.phase = call.phase;
+  if (!ringing && !active) {
+    callTimer = setTimeout(() => {
+      state.hiddenCall = call.call_id;
+      renderCall();
+    }, 8000);
+  }
+}
+
+async function callAction(action, address) {
+  showError("compose-error", "");
+  try {
+    await invoke("call_action", { action, address: address ?? null });
+    if (action === "decline") {
+      state.hiddenCall = state.call?.call_id ?? null;
+      renderCall();
+    }
+  } catch (e) {
+    showError("compose-error", String(e));
+  }
+}
+
+$("call-answer").addEventListener("click", () => callAction("answer"));
+$("call-decline").addEventListener("click", () => callAction("decline"));
+$("call-hangup").addEventListener("click", () => callAction("hangup"));
+$("call-start").addEventListener("click", () => {
+  if (state.selected) callAction("dial", state.selected);
+});
+
 // A message body with its web links as buttons. The link text is the URL itself, so what
 // the user sees is what opens; the Rust side re-validates it before the browser gets it.
 function messageBody(m) {
@@ -280,6 +331,7 @@ function renderThread(thread) {
   $("compose-text").disabled = !canReply;
   $("send").disabled = !canReply;
   $("compose-text").placeholder = thread && !canReply ? "This sender can't receive replies" : "Text message";
+  $("call-start").hidden = !canReply;
   if (!thread) {
     $("thread-title").textContent = "No conversation selected";
     $("thread-sub").textContent = "";
@@ -328,6 +380,10 @@ $("compose-text").addEventListener("keydown", (event) => {
 // ---------- live updates ----------
 
 listen("status", (event) => renderStatus(event.payload));
+listen("call", (event) => {
+  state.call = event.payload;
+  renderCall();
+});
 listen("message", (event) => {
   state.messages.push(event.payload);
   render();
@@ -343,6 +399,8 @@ listen("pairing_failed", (event) => showError("pair-error", String(event.payload
   buildPickers();
   await refreshStatus();
   state.messages = await invoke("list_messages");
+  state.call = await invoke("current_call");
   render();
+  renderCall();
   setInterval(refreshStatus, 5000);
 })();

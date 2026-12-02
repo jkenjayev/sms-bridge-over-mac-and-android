@@ -8,6 +8,7 @@
 //! All of them hand raw frames to `router`, which decrypts them and updates `state`.
 
 mod ble;
+mod calls;
 mod commands;
 mod lan;
 mod links;
@@ -63,6 +64,8 @@ pub fn run() {
             commands::send_reply,
             commands::copy_otp,
             commands::open_link,
+            commands::call_action,
+            commands::current_call,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {

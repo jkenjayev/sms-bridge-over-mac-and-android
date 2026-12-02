@@ -3,7 +3,7 @@
 use crate::router;
 use crate::state::{AppState, Status, UiMessage};
 use bridge_core::link::LinkMode;
-use bridge_core::protocol::{new_id, now_ms, Envelope, Payload};
+use bridge_core::protocol::{new_id, now_ms, CallCommand, Envelope, Payload};
 use regex::Regex;
 use serde::Serialize;
 use std::sync::{Arc, LazyLock};
@@ -123,6 +123,18 @@ pub fn copy_otp(app: AppHandle, state: AppStateRef<'_>, message_id: Option<Strin
     }
     .ok_or("No code found.")?;
     app.clipboard().write_text(code).map_err(|e| e.to_string())
+}
+
+/// Answer, decline, hang up or dial. The phone does the real work; this only forwards a checked request.
+#[tauri::command]
+pub fn call_action(state: AppStateRef<'_>, action: CallCommand, address: Option<String>) -> Result<(), String> {
+    let number = crate::calls::check_action(action, address.as_deref(), state.current_call().as_ref())?;
+    state.send(&Envelope::new(Payload::CallAction { action, address: number }))
+}
+
+#[tauri::command]
+pub fn current_call(state: AppStateRef<'_>) -> Option<crate::calls::UiCall> {
+    state.current_call()
 }
 
 /// Opens a link from a message in the default browser. Validated here, not in JavaScript.

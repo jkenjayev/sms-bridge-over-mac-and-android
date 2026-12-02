@@ -73,6 +73,18 @@
     </aside>
 
     <section class="thread" aria-live="polite">
+      <div id="call-banner" class="call-banner" hidden role="alert">
+        <div class="call-text">
+          <span id="call-status" class="call-status"></span>
+          <span id="call-who" class="call-who"></span>
+          <span id="call-note" class="call-note"></span>
+        </div>
+        <div class="call-buttons">
+          <button id="call-answer" class="call-btn answer" type="button">Answer</button>
+          <button id="call-decline" class="call-btn decline" type="button">Decline</button>
+          <button id="call-hangup" class="call-btn decline" type="button">Hang up</button>
+        </div>
+      </div>
       <div id="code-banner" class="code-banner" hidden>
         <div class="code-banner-text">
           <span class="code-banner-label">Latest verification code</span>
@@ -86,6 +98,7 @@
       <header class="thread-head">
         <h2 id="thread-title">No conversation selected</h2>
         <span id="thread-sub" class="muted"></span>
+        <button id="call-start" class="call-start" type="button" title="Place a call from the phone" hidden>Call</button>
       </header>
       <div id="bubbles" class="bubbles"></div>
       <form id="compose" class="compose" autocomplete="off">

@@ -144,6 +144,36 @@ input, textarea {
 .meta.out { align-self: flex-end; }
 .meta.failed { color: var(--danger); }
 
+/* Incoming and active calls. The voice stays on the phone. */
+.call-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px;
+  background: #e8f6ee; border-bottom: 1px solid var(--line);
+}
+.call-banner[data-phase="ringing"] { background: #fff3d6; }
+.call-banner[data-phase="ended"], .call-banner[data-phase="missed"] { background: var(--panel); }
+@media (prefers-color-scheme: dark) {
+  .call-banner { background: #17382b; }
+  .call-banner[data-phase="ringing"] { background: #43361a; }
+  .call-banner[data-phase="ended"], .call-banner[data-phase="missed"] { background: var(--panel); }
+}
+.call-text { display: flex; flex-direction: column; min-width: 0; }
+.call-status { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.call-who { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-note { font-size: 12px; color: var(--muted); }
+.call-buttons { display: flex; gap: 8px; flex-shrink: 0; }
+.call-btn { border: 0; border-radius: 999px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; color: #fff; }
+.call-btn.answer { background: #2e9e5b; }
+.call-btn.decline { background: #c4373b; }
+.call-btn:hover { filter: brightness(1.08); }
+.call-btn:focus-visible, .call-start:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.call-btn[hidden], .call-start[hidden] { display: none; }
+.thread-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.thread-head .call-start {
+  margin-left: auto; border: 1px solid var(--line); background: var(--panel); color: inherit; border-radius: 999px;
+  padding: 5px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.thread-head .call-start:hover { border-color: #2e9e5b; color: #2e9e5b; }
+
 /* The latest verification code, always one click away at the top. */
 .code-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 20px;

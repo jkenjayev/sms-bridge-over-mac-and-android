@@ -5,7 +5,7 @@ use crate::state::{AppState, Transport, UiMessage};
 use bridge_core::crypto;
 use bridge_core::frame::Frame;
 use bridge_core::otp::{extract_otp, fresh_for_auto_copy};
-use bridge_core::protocol::{now_ms, Envelope, PairRequest, Payload};
+use bridge_core::protocol::{now_ms, CallPhase, Envelope, PairRequest, Payload};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -111,11 +111,27 @@ fn handle_envelope(app: &AppHandle, state: &Arc<AppState>, envelope: Envelope) {
                 let _ = app.emit("message_updated", &updated);
             }
         }
+        Payload::CallState { call_id, phase, incoming, address, contact_name } => {
+            let call = crate::calls::UiCall::new(call_id, phase, incoming, address, contact_name, now_ms());
+            let who = call.contact_name.clone().or_else(|| call.address.clone());
+            let fresh_ring = state.set_call(call.clone());
+            let _ = app.emit("call", &call);
+            if fresh_ring && incoming {
+                let title = format!("Incoming call: {}", who.unwrap_or_else(|| "Unknown number".into()));
+                let shown = app.notification().builder().title(title).body("Answer or decline in SMS Bridge.").show();
+                if let Err(e) = shown {
+                    tracing::warn!(error = %e, "could not show call notification");
+                }
+            } else if phase == CallPhase::Missed {
+                let title = format!("Missed call: {}", who.unwrap_or_else(|| "Unknown number".into()));
+                let _ = app.notification().builder().title(title).show();
+            }
+        }
         Payload::Ping => {
             let _ = state.send(&Envelope::new(Payload::Pong));
             emit_status(app, state);
         }
-        Payload::Pong | Payload::SendSms { .. } | Payload::PairOk { .. } => {}
+        Payload::Pong | Payload::SendSms { .. } | Payload::CallAction { .. } | Payload::PairOk { .. } => {}
     }
 }
 

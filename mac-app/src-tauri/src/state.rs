@@ -1,5 +1,6 @@
 //! Shared app state. Messages are kept in memory only and vanish when the app quits.
 
+use crate::calls::UiCall;
 use crate::store::{self, Pairing};
 use bridge_core::crypto::{self, SessionKey};
 use bridge_core::frame::Frame;
@@ -81,6 +82,7 @@ struct Inner {
     relay: Option<mpsc::Sender<Vec<u8>>>,
     relay_phone_seen: Option<Instant>,
     latest_otp: Option<String>,
+    call: Option<UiCall>,
 }
 
 pub struct AppState {
@@ -271,6 +273,7 @@ impl AppState {
         inner.pending = None;
         inner.messages.clear();
         inner.latest_otp = None;
+        inner.call = None;
         inner.links.clear();
         inner.relay_phone_seen = None;
         self.retarget(&inner);
@@ -377,6 +380,19 @@ impl AppState {
 
     pub fn otp_for(&self, message_id: &str) -> Option<String> {
         self.lock().messages.iter().find(|m| m.id == message_id).and_then(|m| m.otp.clone())
+    }
+
+    /// Stores the phone's latest call state. Returns true when a ringing call is new (notify once).
+    pub fn set_call(&self, call: UiCall) -> bool {
+        let mut inner = self.lock();
+        let fresh_ring = call.phase == bridge_core::protocol::CallPhase::Ringing
+            && inner.call.as_ref().is_none_or(|c| c.call_id != call.call_id);
+        inner.call = Some(call);
+        fresh_ring
+    }
+
+    pub fn current_call(&self) -> Option<UiCall> {
+        self.lock().call.clone()
     }
 
     pub fn latest_otp(&self) -> Option<String> {

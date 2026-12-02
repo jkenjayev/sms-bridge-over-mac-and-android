@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         add(Manifest.permission.RECEIVE_SMS)
         add(Manifest.permission.SEND_SMS)
         add(Manifest.permission.READ_CONTACTS)
+        addAll(CallControl.PERMISSIONS)
         if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
     }.toTypedArray()
 
@@ -154,7 +155,7 @@ class MainActivity : ComponentActivity() {
 
         // Permissions
         permissionText = label("", 14f, ink)
-        root.addView(card(permissionText, actionButton("Allow SMS and contacts", primary = false) { permissionLauncher.launch(required) }))
+        root.addView(card(permissionText, actionButton("Allow SMS, contacts and calls", primary = false) { permissionLauncher.launch(required) }))
 
         pairButton = actionButton("Pair with Mac", primary = true) {
             scanLauncher.launch(
