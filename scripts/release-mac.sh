@@ -8,6 +8,11 @@
 #   APPLE_API_ISSUER         App Store Connect issuer id
 #   APPLE_API_KEY_PATH       path to the AuthKey_<id>.p8 file
 # (or, instead of the three API_* values: APPLE_ID, APPLE_PASSWORD (app-specific), APPLE_TEAM_ID)
+#
+# Optional: MAC_TARGET picks the CPU. Default is this Mac's own.
+#   aarch64-apple-darwin      Apple silicon only
+#   x86_64-apple-darwin       Intel only
+#   universal-apple-darwin    one app for both (needs both rustup targets installed)
 set -euo pipefail
 
 cd "$(dirname "$0")/../mac-app/src-tauri"
@@ -22,10 +27,16 @@ if [[ -z "${APPLE_API_KEY:-}" && -z "${APPLE_ID:-}" ]]; then
 fi
 
 # Tauri signs with the hardened runtime and entitlements from tauri.conf.json, then notarizes and staples.
-cargo tauri build --bundles app,dmg
+TARGET_ARGS=()
+OUT="target/release"
+if [[ -n "${MAC_TARGET:-}" ]]; then
+  TARGET_ARGS=(--target "$MAC_TARGET")
+  OUT="target/$MAC_TARGET/release"
+fi
+cargo tauri build "${TARGET_ARGS[@]}" --bundles app,dmg
 
-APP="target/release/bundle/macos/SMS Bridge.app"
-DMG=$(ls target/release/bundle/dmg/*.dmg | head -n 1)
+APP="$OUT/bundle/macos/SMS Bridge.app"
+DMG=$(ls "$OUT"/bundle/dmg/*.dmg | head -n 1)
 
 echo "Verifying signature..."
 codesign --verify --deep --strict --verbose=2 "$APP"
