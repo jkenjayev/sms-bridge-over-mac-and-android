@@ -161,15 +161,30 @@ $("pair-cancel").addEventListener("click", async () => {
   $("pair-qr-block").hidden = true;
 });
 
-$("unpair").addEventListener("click", async () => {
-  if (!window.confirm("Disconnect this phone? You'll need to scan a new code to connect again.")) return;
+// The webview can't show window.confirm, so confirmation is an in-page dialog.
+$("unpair").addEventListener("click", () => {
+  $("unpair-name").textContent = state.status?.phone_name || "this phone";
+  showError("unpair-error", "");
+  $("unpair-confirm").disabled = false;
+  $("unpair-dialog").showModal();
+});
+
+$("unpair-cancel").addEventListener("click", () => $("unpair-dialog").close());
+
+$("unpair-confirm").addEventListener("click", async () => {
+  const confirm = $("unpair-confirm");
+  confirm.disabled = true;
+  showError("unpair-error", "");
   try {
     await invoke("unpair");
+    $("unpair-dialog").close();
     state.messages = [];
     state.selected = null;
+    await refreshStatus();
     render();
   } catch (e) {
-    window.alert(String(e));
+    showError("unpair-error", String(e));
+    confirm.disabled = false;
   }
 });
 

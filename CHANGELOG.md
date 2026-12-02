@@ -11,7 +11,11 @@
 - Mac release configuration and `scripts/release-mac.sh` for Developer ID signing and notarization.
 - Android app can connect to the Mac over a USB cable (`adb reverse tcp:48484 tcp:48484`), tried after Wi-Fi and before the relay.
 
+### Fixed
+- Mac: **Unpair** did nothing because the webview can't show `window.confirm`. It now uses an in-app dialog and shows errors inline.
+
 ### Changed
+- Mac: Unpair is a soft rose pill with a hover animation.
 - Android app explains when the Mac can't be reached (not found for 3 minutes, pairing unfinished for 2 minutes, or Mac doesn't recognise the phone) and relabels the pair button "Re-pair with Mac".
 
 ## [0.2.0] - 2026-12-01

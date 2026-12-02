@@ -56,7 +56,10 @@
           <strong id="phone-name">Phone</strong>
           <span id="link-text" class="muted">Offline</span>
         </div>
-        <button id="unpair" class="quiet" type="button" title="Disconnect this phone">Unpair</button>
+        <button id="unpair" class="unpair-pill" type="button" title="Disconnect this phone">
+          <svg class="unpair-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-.9.9"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l.9-.9"/><path d="M4 4l16 16" class="slash"/></svg>
+          <span>Unpair</span>
+        </button>
       </header>
 
       <section class="connection" aria-label="Connection">
@@ -91,5 +94,16 @@
       <p id="compose-error" class="error" role="alert" hidden></p>
     </section>
   </div>
+  <!-- Confirm unpairing. An in-page dialog: the webview can't show window.confirm. -->
+  <dialog id="unpair-dialog" class="dialog" aria-labelledby="unpair-title">
+    <div class="dialog-emoji" aria-hidden="true">👋</div>
+    <h3 id="unpair-title">Say goodbye to <span id="unpair-name">this phone</span>?</h3>
+    <p class="dialog-text">Texts will stop showing up here until you scan a new pairing code.</p>
+    <p id="unpair-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="unpair-cancel" type="button" class="soft">Keep connected</button>
+      <button id="unpair-confirm" type="button" class="danger">Unpair</button>
+    </div>
+  </dialog>
 </body>
 </html>
