@@ -1,0 +1,10 @@
+target/
+mac-app/src-tauri/target/
+mac-app/src-tauri/gen/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+.env
+*.keystore
+*.jks

@@ -1,0 +1,29 @@
+# Changelog
+
+## [Unreleased]
+
+### Added
+- Choose the connection in both apps: Wi-Fi, USB or Bluetooth. The chosen link is used first, the others are a fallback, and the relay is last.
+- Bluetooth LE link (phone advertises, Mac connects) with chunked frames.
+- The Mac app sets up the USB link itself (`adb reverse`) and tells the user what is missing.
+- Mac status shows the real link (Wi-Fi, USB, Bluetooth, relay) and a hint for the selected one.
+- Mac: latest verification code banner with one-click copy; redesigned pairing and conversation screens.
+- Mac release configuration and `scripts/release-mac.sh` for Developer ID signing and notarization.
+- Android app can connect to the Mac over a USB cable (`adb reverse tcp:48484 tcp:48484`), tried after Wi-Fi and before the relay.
+
+### Changed
+- Android app explains when the Mac can't be reached (not found for 3 minutes, pairing unfinished for 2 minutes, or Mac doesn't recognise the phone) and relabels the pair button "Re-pair with Mac".
+
+## [0.2.0] - 2026-12-01
+
+### Changed
+- Mac app copies a verification code to the clipboard as soon as it arrives and shows "Code 123456 copied". The clipboard is cleared 60 seconds later unless you copied something else meanwhile.
+- Codes older than 5 minutes (for example, delivered late after the phone was offline) are not auto-copied, so they can't overwrite your clipboard.
+
+## [0.1.0] - 2026-12-01
+
+### Added
+- `bridge-core`: frame format, X25519/HKDF/AES-256-GCM crypto, pairing proof, LAN tag, OTP detection (EN/UZ/RU).
+- `relay`: blind WebSocket relay with room, size, rate and idle limits.
+- Mac app (Tauri 2): QR pairing, Wi-Fi server with mDNS, relay fallback, conversations, replies, notifications, one-click code copy, menu bar item.
+- Android app: SMS receiver, remoteMessaging foreground service, Wi-Fi-first connection with relay fallback, contact names, delivery results for replies.

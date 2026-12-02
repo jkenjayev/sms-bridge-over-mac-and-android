@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext is allowed only because the Mac's local Wi-Fi endpoint is a bare IP address
+  with no certificate. Every frame is end-to-end encrypted (AES-256-GCM) before it is sent,
+  and the app itself refuses ws:// relay URLs other than localhost (see Pairing.kt).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

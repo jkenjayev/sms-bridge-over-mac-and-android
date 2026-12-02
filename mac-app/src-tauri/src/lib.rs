@@ -1,0 +1,79 @@
+//! SMS Bridge for macOS.
+//!
+//! Background tasks:
+//! * `lan`   - WebSocket server on the local network + mDNS advertisement (preferred path).
+//! * `usb`   - keeps `adb reverse` set up while USB is the selected link (frames arrive via `lan`).
+//! * `ble`   - Bluetooth LE central that connects to the phone while Bluetooth is selected.
+//! * `relay` - outbound WebSocket to the self-hosted relay (last-resort fallback).
+//! All of them hand raw frames to `router`, which decrypts them and updates `state`.
+
+mod ble;
+mod commands;
+mod lan;
+mod prefs;
+mod relay;
+mod router;
+mod state;
+mod store;
+mod tray;
+mod usb;
+
+use std::sync::Arc;
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
+use tracing_subscriber::EnvFilter;
+
+pub fn run() {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .init();
+
+    let state = Arc::new(state::AppState::load());
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .manage(state.clone())
+        .setup(move |app| {
+            let _ = app.notification().request_permission();
+            tray::build(app.handle())?;
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(lan::run_server(handle.clone(), state.clone()));
+            tauri::async_runtime::spawn(lan::run_mdns(state.clone()));
+            tauri::async_runtime::spawn(usb::run(handle.clone(), state.clone()));
+            tauri::async_runtime::spawn(ble::run(handle.clone(), state.clone()));
+            tauri::async_runtime::spawn(relay::run_client(handle, state.clone()));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window keeps the app in the menu bar, like Messages keeps syncing.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_status,
+            commands::start_pairing,
+            commands::cancel_pairing,
+            commands::unpair,
+            commands::set_link_mode,
+            commands::list_messages,
+            commands::send_reply,
+            commands::copy_otp,
+        ])
+        .run(tauri::generate_context!())
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "SMS Bridge failed to start");
+            std::process::exit(1);
+        });
+}
+
+/// Shows and focuses the main window (from the tray).
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}

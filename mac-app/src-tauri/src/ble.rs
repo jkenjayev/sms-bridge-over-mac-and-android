@@ -1,0 +1,252 @@
+//! Bluetooth LE link, Mac side. The Mac is the central: it scans for the phone's service,
+//! connects, reads the tag to be sure it is its own phone, subscribes to notifications and
+//! exchanges frames in chunks (see `bridge_core::link`).
+//!
+//! Runs only while Bluetooth is the selected link. Frames are end-to-end encrypted, so the
+//! tag check is about not wasting a connection on someone else's device, not about secrecy.
+
+use crate::router;
+use crate::state::{AppState, Target, Transport};
+use bridge_core::link::{
+    split, Reassembler, LinkMode, BLE_RX_CHAR_UUID, BLE_SERVICE_UUID, BLE_TAG_CHAR_UUID, BLE_TX_CHAR_UUID,
+};
+use btleplug::api::{Central, Manager as _, Peripheral as _, ScanFilter, WriteType};
+use btleplug::platform::{Adapter, Manager, Peripheral};
+use futures_util::StreamExt;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tauri::AppHandle;
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+/// Bytes per write to the phone, header included. Safe for the ATT size macOS negotiates
+/// (typically 185 or more); the phone refuses long (prepared) writes.
+const WRITE_CHUNK: usize = 180;
+const SCAN_WINDOW: Duration = Duration::from_secs(20);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const RETRY_DELAY: Duration = Duration::from_secs(3);
+const LIVENESS_CHECK: Duration = Duration::from_secs(5);
+
+static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1 << 32);
+
+fn uuid(s: &str) -> Uuid {
+    Uuid::parse_str(s).expect("valid UUID constant")
+}
+
+/// Compares in constant time; both tags are short and secret-derived.
+pub fn tags_match(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn set_hint(app: &AppHandle, state: &Arc<AppState>, hint: Option<&str>) {
+    if state.set_hint(LinkMode::Bluetooth, hint.map(str::to_owned)) {
+        router::emit_status(app, state);
+    }
+}
+
+pub async fn run(app: AppHandle, state: Arc<AppState>) {
+    let mut mode = state.subscribe_mode();
+    let mut targets = state.subscribe_target();
+    // Created on first use: creating it is what makes macOS ask for Bluetooth permission.
+    let mut manager: Option<Manager> = None;
+    loop {
+        if *mode.borrow_and_update() != LinkMode::Bluetooth {
+            set_hint(&app, &state, None);
+            if mode.changed().await.is_err() {
+                return;
+            }
+            continue;
+        }
+        let target = targets.borrow_and_update().clone();
+        let Some(target) = target else {
+            set_hint(&app, &state, Some("Pair with your phone first."));
+            tokio::select! {
+                changed = targets.changed() => if changed.is_err() { return },
+                changed = mode.changed() => if changed.is_err() { return },
+            }
+            continue;
+        };
+        if manager.is_none() {
+            match Manager::new().await {
+                Ok(m) => manager = Some(m),
+                Err(e) => {
+                    tracing::warn!(error = %e, "Bluetooth unavailable");
+                    set_hint(&app, &state, Some("Bluetooth isn't available. Allow SMS Bridge in System Settings > Privacy & Security > Bluetooth."));
+                    if mode.changed().await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+            }
+        }
+        if let Some(m) = manager.as_ref() {
+            session(&app, &state, m, &target, &mut mode, &mut targets).await;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(RETRY_DELAY) => {}
+            changed = mode.changed() => if changed.is_err() { return },
+        }
+    }
+}
+
+async fn first_adapter(manager: &Manager) -> Option<Adapter> {
+    manager.adapters().await.ok()?.into_iter().next()
+}
+
+/// One scan-connect-serve cycle; the caller waits briefly before the next one.
+async fn session(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    manager: &Manager,
+    target: &Target,
+    mode: &mut tokio::sync::watch::Receiver<LinkMode>,
+    targets: &mut tokio::sync::watch::Receiver<Option<Target>>,
+) {
+    let Some(adapter) = first_adapter(manager).await else {
+        set_hint(app, state, Some("Turn Bluetooth on in the Mac's menu bar."));
+        return;
+    };
+    set_hint(app, state, Some("Looking for your phone over Bluetooth. Keep SMS Bridge open on the phone."));
+    if let Err(e) = adapter.start_scan(ScanFilter { services: vec![uuid(BLE_SERVICE_UUID)] }).await {
+        tracing::warn!(error = %e, "Bluetooth scan failed");
+        set_hint(app, state, Some("Bluetooth scan failed. Check that Bluetooth is on."));
+        return;
+    }
+    let found = find_own_phone(&adapter, &target.ble_tag, mode).await;
+    let _ = adapter.stop_scan().await;
+    let Some(peripheral) = found else {
+        return;
+    };
+    set_hint(app, state, None);
+    serve(app, state, peripheral, mode, targets).await;
+}
+
+/// Scans for up to [`SCAN_WINDOW`], returning a connected peripheral whose tag matches.
+async fn find_own_phone(
+    adapter: &Adapter,
+    tag: &[u8; 12],
+    mode: &mut tokio::sync::watch::Receiver<LinkMode>,
+) -> Option<Peripheral> {
+    let service = uuid(BLE_SERVICE_UUID);
+    let mut rejected = HashSet::new();
+    let deadline = Instant::now() + SCAN_WINDOW;
+    while Instant::now() < deadline {
+        if *mode.borrow() != LinkMode::Bluetooth {
+            return None;
+        }
+        for p in adapter.peripherals().await.ok()? {
+            let id = p.id();
+            if rejected.contains(&id) {
+                continue;
+            }
+            let advertises = p.properties().await.ok().flatten().is_some_and(|props| props.services.contains(&service));
+            if !advertises {
+                continue;
+            }
+            match tokio::time::timeout(CONNECT_TIMEOUT, check_tag(&p, tag)).await {
+                Ok(true) => return Some(p),
+                _ => {
+                    rejected.insert(id);
+                    let _ = p.disconnect().await;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    None
+}
+
+/// Connects, discovers services and compares the phone's tag with ours.
+async fn check_tag(p: &Peripheral, expected: &[u8; 12]) -> bool {
+    if p.connect().await.is_err() || p.discover_services().await.is_err() {
+        return false;
+    }
+    let tag_uuid = uuid(BLE_TAG_CHAR_UUID);
+    let Some(c) = p.characteristics().into_iter().find(|c| c.uuid == tag_uuid) else {
+        return false;
+    };
+    p.read(&c).await.is_ok_and(|tag| tags_match(&tag, expected))
+}
+
+/// Moves frames both ways until the phone disconnects, the link is deselected or pairing changes.
+async fn serve(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    p: Peripheral,
+    mode: &mut tokio::sync::watch::Receiver<LinkMode>,
+    targets: &mut tokio::sync::watch::Receiver<Option<Target>>,
+) {
+    let (rx_uuid, tx_uuid) = (uuid(BLE_RX_CHAR_UUID), uuid(BLE_TX_CHAR_UUID));
+    let chars = p.characteristics();
+    let (Some(rx), Some(tx)) = (
+        chars.iter().find(|c| c.uuid == rx_uuid).cloned(),
+        chars.iter().find(|c| c.uuid == tx_uuid).cloned(),
+    ) else {
+        let _ = p.disconnect().await;
+        return;
+    };
+    if p.subscribe(&tx).await.is_err() {
+        let _ = p.disconnect().await;
+        return;
+    }
+    let Ok(mut notifications) = p.notifications().await else {
+        let _ = p.disconnect().await;
+        return;
+    };
+
+    let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(64);
+    state.set_link(Transport::Bluetooth, conn_id, out_tx);
+    tracing::info!(conn_id, "phone connected over Bluetooth");
+    router::emit_status(app, state);
+
+    let mut reassembler = Reassembler::default();
+    let mut liveness = tokio::time::interval(LIVENESS_CHECK);
+    loop {
+        tokio::select! {
+            note = notifications.next() => match note {
+                Some(n) if n.uuid == tx_uuid => match reassembler.push(&n.value) {
+                    Ok(Some(frame)) => router::handle_frame(app, state, &frame, Transport::Bluetooth),
+                    Ok(None) => {}
+                    Err(e) => tracing::debug!(error = %e, "dropping bad Bluetooth chunk"),
+                },
+                Some(_) => {}
+                None => break,
+            },
+            frame = out_rx.recv() => {
+                let Some(frame) = frame else { break };
+                let Ok(chunks) = split(&frame, WRITE_CHUNK) else { continue };
+                let mut ok = true;
+                for chunk in chunks {
+                    if p.write(&rx, &chunk, WriteType::WithResponse).await.is_err() {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok { break }
+            }
+            _ = liveness.tick() => if !p.is_connected().await.unwrap_or(false) { break },
+            changed = mode.changed() => { if changed.is_err() || *mode.borrow() != LinkMode::Bluetooth { break } }
+            changed = targets.changed() => { let _ = changed; break }
+        }
+    }
+    state.clear_link(Transport::Bluetooth, conn_id);
+    let _ = p.disconnect().await;
+    tracing::info!(conn_id, "Bluetooth link closed");
+    router::emit_status(app, state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tag_comparison() {
+        assert!(tags_match(&[1, 2, 3], &[1, 2, 3]));
+        assert!(!tags_match(&[1, 2, 3], &[1, 2, 4]));
+        assert!(!tags_match(&[1, 2, 3], &[1, 2]));
+        assert!(tags_match(&[], &[]));
+    }
+}

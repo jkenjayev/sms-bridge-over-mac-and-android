@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SMS Bridge</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <!-- Pairing: shown until a phone is paired -->
+  <main id="pair-view" class="pair" hidden>
+    <section class="pair-card" aria-labelledby="pair-title">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">SB</span><span>SMS Bridge</span></div>
+      <h1 id="pair-title">Your Android texts, on your Mac</h1>
+      <p class="lead">Read and answer messages from this Mac. Verification codes are copied the moment they arrive.</p>
+
+      <div id="pair-start">
+        <h2 class="section-label">1. How will the phone connect?</h2>
+        <div class="link-picker" data-picker role="group" aria-label="Connection type"></div>
+        <p class="link-hint" data-link-hint></p>
+
+        <details class="advanced">
+          <summary>Advanced: relay for when the phone is away</summary>
+          <label for="relay-url">Relay address <span class="hint">(optional, used only if the chosen link fails)</span></label>
+          <input id="relay-url" type="url" inputmode="url" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false">
+        </details>
+
+        <h2 class="section-label">2. Pair the phone</h2>
+        <button id="pair-button" class="primary wide" type="button">Show pairing code</button>
+      </div>
+
+      <div id="pair-qr-block" hidden>
+        <div class="qr-row">
+          <div id="pair-qr" class="qr" role="img" aria-label="Pairing QR code"></div>
+          <ol class="steps">
+            <li>Open SMS Bridge on the phone.</li>
+            <li>Tap “Pair with Mac” and scan this code.</li>
+            <li>Keep this window open until the phone says “Connected”.</li>
+          </ol>
+        </div>
+        <p class="hint">The code works once and expires in 10 minutes.</p>
+        <button id="pair-cancel" type="button">Cancel</button>
+      </div>
+
+      <p id="pair-error" class="error" role="alert" hidden></p>
+    </section>
+  </main>
+
+  <!-- Conversations: shown once paired -->
+  <div id="chat-view" class="chat" hidden>
+    <aside class="sidebar">
+      <header class="device">
+        <span id="link-dot" class="dot" aria-hidden="true"></span>
+        <div class="device-text">
+          <strong id="phone-name">Phone</strong>
+          <span id="link-text" class="muted">Offline</span>
+        </div>
+        <button id="unpair" class="quiet" type="button" title="Disconnect this phone">Unpair</button>
+      </header>
+
+      <section class="connection" aria-label="Connection">
+        <div class="link-picker compact" data-picker role="group" aria-label="Connection type"></div>
+        <p class="link-hint" data-link-hint></p>
+      </section>
+
+      <nav id="threads" class="threads" aria-label="Conversations"></nav>
+      <p id="threads-empty" class="empty">New texts will appear here as they arrive on your phone.</p>
+    </aside>
+
+    <section class="thread" aria-live="polite">
+      <div id="code-banner" class="code-banner" hidden>
+        <div class="code-banner-text">
+          <span class="code-banner-label">Latest verification code</span>
+          <span id="code-banner-from" class="code-banner-from"></span>
+        </div>
+        <button id="code-banner-button" class="code-banner-button" type="button" title="Copy code">
+          <span id="code-banner-digits" class="digits"></span>
+          <span id="code-banner-action" class="action">Copy</span>
+        </button>
+      </div>
+      <header class="thread-head">
+        <h2 id="thread-title">No conversation selected</h2>
+        <span id="thread-sub" class="muted"></span>
+      </header>
+      <div id="bubbles" class="bubbles"></div>
+      <form id="compose" class="compose" autocomplete="off">
+        <textarea id="compose-text" rows="1" placeholder="Text message" aria-label="Reply" disabled></textarea>
+        <button id="send" class="primary" type="submit" disabled>Send</button>
+      </form>
+      <p id="compose-error" class="error" role="alert" hidden></p>
+    </section>
+  </div>
+</body>
+</html>

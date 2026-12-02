@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Shown the first time the app uses Bluetooth (Bluetooth link to the phone). -->
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>SMS Bridge uses Bluetooth to receive your phone's text messages on this Mac.</string>
+  <!-- Shown the first time the app talks to devices on the local network (Wi-Fi link). -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>SMS Bridge finds your phone on the local network to receive its text messages.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_smsbridge._tcp</string>
+  </array>
+</dict>
+</plist>

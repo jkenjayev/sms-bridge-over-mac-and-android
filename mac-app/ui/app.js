@@ -1,0 +1,308 @@
+// SMS Bridge UI. Message text comes from other people's phones, so it is only ever
+// inserted with textContent, never as HTML.
+"use strict";
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+
+const $ = (id) => document.getElementById(id);
+const state = { messages: [], selected: null, status: null };
+
+const linkLabels = {
+  wifi: "Connected over Wi-Fi",
+  usb: "Connected over USB",
+  bluetooth: "Connected over Bluetooth",
+  relay: "Connected through relay",
+  offline: "Phone offline",
+};
+
+// The three links the user can choose. The relay is only an automatic fallback.
+const modes = [
+  { id: "wifi", label: "Wi-Fi", hint: "Phone and Mac on the same Wi-Fi network." },
+  { id: "usb", label: "USB", hint: "Plug the phone in and allow USB debugging. This app sets up the rest." },
+  { id: "bluetooth", label: "Bluetooth", hint: "Keep Bluetooth on, on both devices. Pick Bluetooth on the phone too." },
+];
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function initials(text) {
+  const words = String(text).trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  const letters = /^[+\d]/.test(words[0]) ? "#" : words.slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  return letters || "?";
+}
+
+function formatTime(ms) {
+  const d = new Date(ms);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+function showError(id, message) {
+  const node = $(id);
+  node.textContent = message || "";
+  node.hidden = !message;
+}
+
+// ---------- status & views ----------
+
+// ---------- connection picker ----------
+
+function buildPickers() {
+  for (const picker of document.querySelectorAll("[data-picker]")) {
+    for (const mode of modes) {
+      const button = el("button");
+      button.type = "button";
+      button.dataset.mode = mode.id;
+      button.append(el("span", "label", mode.label));
+      button.addEventListener("click", () => chooseMode(mode.id));
+      picker.append(button);
+    }
+  }
+}
+
+async function chooseMode(id) {
+  try {
+    await invoke("set_link_mode", { mode: id });
+  } catch (e) {
+    showError(state.status?.paired ? "compose-error" : "pair-error", String(e));
+  }
+}
+
+function renderPickers(status) {
+  const mode = modes.find((m) => m.id === status.mode) || modes[0];
+  for (const button of document.querySelectorAll("[data-picker] button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === mode.id));
+  }
+  for (const hint of document.querySelectorAll("[data-link-hint]")) {
+    hint.textContent = status.hint || mode.hint;
+    hint.classList.toggle("problem", Boolean(status.hint));
+  }
+}
+
+// ---------- latest code banner ----------
+
+function latestCodeMessage() {
+  for (let i = state.messages.length - 1; i >= 0; i--) {
+    if (state.messages[i].direction === "in" && state.messages[i].otp) return state.messages[i];
+  }
+  return null;
+}
+
+function renderCodeBanner() {
+  const message = latestCodeMessage();
+  $("code-banner").hidden = !message;
+  if (!message) return;
+  $("code-banner-digits").textContent = message.otp;
+  $("code-banner-from").textContent = message.contact_name || message.address;
+  state.bannerMessageId = message.id;
+}
+
+$("code-banner-button").addEventListener("click", async (event) => {
+  try {
+    await invoke("copy_otp", { messageId: state.bannerMessageId });
+    const button = event.currentTarget;
+    button.dataset.copied = "true";
+    setTimeout(() => delete button.dataset.copied, 2000);
+  } catch (e) {
+    showError("compose-error", String(e));
+  }
+});
+
+function renderStatus(status) {
+  state.status = status;
+  renderPickers(status);
+  $("pair-view").hidden = status.paired;
+  $("chat-view").hidden = !status.paired;
+  if (status.paired) {
+    $("phone-name").textContent = status.phone_name || "Phone";
+    $("link-text").textContent = linkLabels[status.link] || linkLabels.offline;
+    if (status.link === "offline" || !status.link) $("link-text").textContent = "Waiting for the phone…";
+    $("link-dot").dataset.link = status.link;
+  } else if (!status.pairing) {
+    $("pair-start").hidden = false;
+    $("pair-qr-block").hidden = true;
+  }
+}
+
+async function refreshStatus() {
+  try {
+    renderStatus(await invoke("get_status"));
+  } catch (e) {
+    console.error("status failed", e);
+  }
+}
+
+// ---------- pairing ----------
+
+$("pair-button").addEventListener("click", async () => {
+  showError("pair-error", "");
+  try {
+    const { qr_svg } = await invoke("start_pairing", { relayUrl: $("relay-url").value });
+    $("pair-qr").innerHTML = qr_svg; // generated by the app itself, not by message data
+    $("pair-start").hidden = true;
+    $("pair-qr-block").hidden = false;
+  } catch (e) {
+    showError("pair-error", String(e));
+  }
+});
+
+$("pair-cancel").addEventListener("click", async () => {
+  await invoke("cancel_pairing");
+  $("pair-qr").replaceChildren();
+  $("pair-start").hidden = false;
+  $("pair-qr-block").hidden = true;
+});
+
+$("unpair").addEventListener("click", async () => {
+  if (!window.confirm("Disconnect this phone? You'll need to scan a new code to connect again.")) return;
+  try {
+    await invoke("unpair");
+    state.messages = [];
+    state.selected = null;
+    render();
+  } catch (e) {
+    window.alert(String(e));
+  }
+});
+
+// ---------- conversations ----------
+
+function threads() {
+  const byAddress = new Map();
+  for (const m of state.messages) {
+    const t = byAddress.get(m.address) || { address: m.address, name: null, messages: [] };
+    if (m.contact_name) t.name = m.contact_name;
+    t.messages.push(m);
+    byAddress.set(m.address, t);
+  }
+  return [...byAddress.values()].sort((a, b) => b.messages.at(-1).at - a.messages.at(-1).at);
+}
+
+function render() {
+  const list = threads();
+  if (!state.selected && list.length) state.selected = list[0].address;
+  renderThreadList(list);
+  renderCodeBanner();
+  renderThread(list.find((t) => t.address === state.selected));
+}
+
+function renderThreadList(list) {
+  const nav = $("threads");
+  nav.replaceChildren();
+  $("threads-empty").hidden = list.length > 0;
+  for (const t of list) {
+    const last = t.messages.at(-1);
+    const item = el("button", "thread-item");
+    item.type = "button";
+    item.setAttribute("aria-current", String(t.address === state.selected));
+    const row = el("div", "row");
+    row.append(el("span", "name", t.name || t.address), el("span", "time", formatTime(last.at)));
+    const main = el("div", "thread-main");
+    main.append(row, el("div", "preview", last.direction === "out" ? `You: ${last.body}` : last.body));
+    item.append(el("span", "avatar", initials(t.name || t.address)), main);
+    item.addEventListener("click", () => {
+      state.selected = t.address;
+      render();
+    });
+    nav.append(item);
+  }
+}
+
+function codeChip(message) {
+  const chip = el("button", "code");
+  chip.type = "button";
+  chip.title = "Copy code";
+  chip.append(el("span", "digits", message.otp), el("span", "action", message.auto_copied ? "Copied" : "Copy"));
+  chip.addEventListener("click", async () => {
+    try {
+      await invoke("copy_otp", { messageId: message.id });
+      chip.dataset.copied = "true";
+      setTimeout(() => delete chip.dataset.copied, 2000);
+    } catch (e) {
+      showError("compose-error", String(e));
+    }
+  });
+  return chip;
+}
+
+function renderThread(thread) {
+  const box = $("bubbles");
+  box.replaceChildren();
+  const canReply = Boolean(thread) && /^\+?[0-9]{3,20}$/.test(thread.address);
+  $("compose-text").disabled = !canReply;
+  $("send").disabled = !canReply;
+  $("compose-text").placeholder = thread && !canReply ? "This sender can't receive replies" : "Text message";
+  if (!thread) {
+    $("thread-title").textContent = "No conversation selected";
+    $("thread-sub").textContent = "";
+    return;
+  }
+  $("thread-title").textContent = thread.name || thread.address;
+  $("thread-sub").textContent = thread.name ? thread.address : "";
+  for (const m of thread.messages) {
+    box.append(el("div", `bubble ${m.direction}`, m.body));
+    if (m.otp) box.append(codeChip(m));
+    if (m.direction === "out") {
+      const label = m.status === "failed" ? "Not sent" : m.status === "sent" ? "Sent" : "Sending…";
+      box.append(el("div", `meta out ${m.status === "failed" ? "failed" : ""}`, label));
+    }
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+$("compose").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("compose-text");
+  const body = input.value;
+  if (!body.trim() || !state.selected) return;
+  showError("compose-error", "");
+  $("send").disabled = true;
+  try {
+    const sent = await invoke("send_reply", { address: state.selected, body });
+    state.messages.push(sent);
+    input.value = "";
+    render();
+  } catch (e) {
+    showError("compose-error", String(e));
+  } finally {
+    $("send").disabled = false;
+    input.focus();
+  }
+});
+
+$("compose-text").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    $("compose").requestSubmit();
+  }
+});
+
+// ---------- live updates ----------
+
+listen("status", (event) => renderStatus(event.payload));
+listen("message", (event) => {
+  state.messages.push(event.payload);
+  render();
+});
+listen("message_updated", (event) => {
+  const i = state.messages.findIndex((m) => m.id === event.payload.id);
+  if (i >= 0) state.messages[i] = event.payload;
+  render();
+});
+listen("pairing_failed", (event) => showError("pair-error", String(event.payload)));
+
+(async function start() {
+  buildPickers();
+  await refreshStatus();
+  state.messages = await invoke("list_messages");
+  render();
+  setInterval(refreshStatus, 5000);
+})();

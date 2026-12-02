@@ -1,0 +1,4 @@
+# Replace relay.example.com with your domain. Caddy gets the TLS certificate automatically.
+relay.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
