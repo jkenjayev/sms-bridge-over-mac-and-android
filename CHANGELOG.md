@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Mac: web links in messages are clickable and open in the default browser (http/https only, validated in Rust).
 - Choose the connection in both apps: Wi-Fi, USB or Bluetooth. The chosen link is used first, the others are a fallback, and the relay is last.
 - Bluetooth LE link (phone advertises, Mac connects) with chunked frames.
 - The Mac app sets up the USB link itself (`adb reverse`) and tells the user what is missing.

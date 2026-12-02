@@ -10,6 +10,7 @@
 mod ble;
 mod commands;
 mod lan;
+mod links;
 mod prefs;
 mod relay;
 mod router;
@@ -61,6 +62,7 @@ pub fn run() {
             commands::list_messages,
             commands::send_reply,
             commands::copy_otp,
+            commands::open_link,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {

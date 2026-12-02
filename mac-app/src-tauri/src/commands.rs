@@ -125,6 +125,12 @@ pub fn copy_otp(app: AppHandle, state: AppStateRef<'_>, message_id: Option<Strin
     app.clipboard().write_text(code).map_err(|e| e.to_string())
 }
 
+/// Opens a link from a message in the default browser. Validated here, not in JavaScript.
+#[tauri::command]
+pub fn open_link(url: String) -> Result<(), String> {
+    crate::links::open_in_browser(&crate::links::validate_link(&url)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

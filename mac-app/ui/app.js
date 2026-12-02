@@ -248,6 +248,31 @@ function codeChip(message) {
   return chip;
 }
 
+// A message body with its web links as buttons. The link text is the URL itself, so what
+// the user sees is what opens; the Rust side re-validates it before the browser gets it.
+function messageBody(m) {
+  const bubble = el("div", `bubble ${m.direction}`);
+  for (const part of window.Links.splitLinks(m.body)) {
+    if (!part.url) {
+      bubble.append(document.createTextNode(part.text));
+      continue;
+    }
+    const link = el("a", "link", part.text);
+    link.href = "#";
+    link.title = `Open ${part.url}`;
+    link.addEventListener("click", async (event) => {
+      event.preventDefault();
+      try {
+        await invoke("open_link", { url: part.url });
+      } catch (e) {
+        showError("compose-error", String(e));
+      }
+    });
+    bubble.append(link);
+  }
+  return bubble;
+}
+
 function renderThread(thread) {
   const box = $("bubbles");
   box.replaceChildren();
@@ -263,7 +288,7 @@ function renderThread(thread) {
   $("thread-title").textContent = thread.name || thread.address;
   $("thread-sub").textContent = thread.name ? thread.address : "";
   for (const m of thread.messages) {
-    box.append(el("div", `bubble ${m.direction}`, m.body));
+    box.append(messageBody(m));
     if (m.otp) box.append(codeChip(m));
     if (m.direction === "out") {
       const label = m.status === "failed" ? "Not sent" : m.status === "sent" ? "Sent" : "Sending…";
