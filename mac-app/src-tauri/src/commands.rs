@@ -127,9 +127,18 @@ pub fn copy_otp(app: AppHandle, state: AppStateRef<'_>, message_id: Option<Strin
 
 /// Answer, decline, hang up or dial. The phone does the real work; this only forwards a checked request.
 #[tauri::command]
-pub fn call_action(state: AppStateRef<'_>, action: CallCommand, address: Option<String>) -> Result<(), String> {
+pub fn call_action(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    action: CallCommand,
+    address: Option<String>,
+) -> Result<(), String> {
     let number = crate::calls::check_action(action, address.as_deref(), state.current_call().as_ref())?;
-    state.send(&Envelope::new(Payload::CallAction { action, address: number }))
+    state.send(&Envelope::new(Payload::CallAction { action, address: number }))?;
+    if matches!(action, CallCommand::Answer | CallCommand::Decline) {
+        crate::callwindow::hide(&app); // the banner has done its job
+    }
+    Ok(())
 }
 
 #[tauri::command]

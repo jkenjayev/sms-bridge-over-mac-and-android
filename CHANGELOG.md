@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Mac: FaceTime-style incoming call banner (top right, Answer and Decline) with a repeating ring.
 - Call control: incoming calls show on the Mac with Answer, Decline and Hang up, and the Mac can dial from the phone. The voice stays on the phone.
 - Mac: web links in messages are clickable and open in the default browser (http/https only, validated in Rust).
 - Choose the connection in both apps: Wi-Fi, USB or Bluetooth. The chosen link is used first, the others are a fallback, and the relay is last.

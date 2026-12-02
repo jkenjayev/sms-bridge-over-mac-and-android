@@ -116,11 +116,16 @@ fn handle_envelope(app: &AppHandle, state: &Arc<AppState>, envelope: Envelope) {
             let who = call.contact_name.clone().or_else(|| call.address.clone());
             let fresh_ring = state.set_call(call.clone());
             let _ = app.emit("call", &call);
+            if phase != CallPhase::Ringing {
+                crate::callwindow::hide(app);
+            }
             if fresh_ring && incoming {
-                let title = format!("Incoming call: {}", who.unwrap_or_else(|| "Unknown number".into()));
-                let shown = app.notification().builder().title(title).body("Answer or decline in SMS Bridge.").show();
-                if let Err(e) = shown {
-                    tracing::warn!(error = %e, "could not show call notification");
+                if crate::callwindow::show(app) {
+                    crate::callwindow::start_ringing(app, state, call.call_id.clone());
+                } else {
+                    // The banner could not be shown: fall back to a normal notification.
+                    let title = format!("Incoming call: {}", who.unwrap_or_else(|| "Unknown number".into()));
+                    let _ = app.notification().builder().title(title).body("Answer or decline in SMS Bridge.").show();
                 }
             } else if phase == CallPhase::Missed {
                 let title = format!("Missed call: {}", who.unwrap_or_else(|| "Unknown number".into()));

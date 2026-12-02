@@ -8,6 +8,7 @@
 //! All of them hand raw frames to `router`, which decrypts them and updates `state`.
 
 mod ble;
+mod callwindow;
 mod calls;
 mod commands;
 mod lan;
@@ -39,6 +40,7 @@ pub fn run() {
         .setup(move |app| {
             let _ = app.notification().request_permission();
             tray::build(app.handle())?;
+            callwindow::create(app.handle())?;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(lan::run_server(handle.clone(), state.clone()));
             tauri::async_runtime::spawn(lan::run_mdns(state.clone()));

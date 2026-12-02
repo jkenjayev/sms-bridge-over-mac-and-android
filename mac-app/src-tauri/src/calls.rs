@@ -43,6 +43,11 @@ impl UiCall {
     }
 }
 
+/// True while the call with `call_id` is still ringing (so the ring sound and banner stay).
+pub fn keeps_ringing(current: Option<&UiCall>, call_id: &str) -> bool {
+    current.is_some_and(|c| c.call_id == call_id && c.phase == CallPhase::Ringing)
+}
+
 /// Checks a command from the UI against the current call. Returns the cleaned number for `Dial`.
 pub fn check_action(
     action: CallCommand,
@@ -94,6 +99,15 @@ mod tests {
         assert!(check_action(CallCommand::Answer, None, Some(&active)).is_err());
         assert!(check_action(CallCommand::Decline, None, None).is_err());
         assert!(check_action(CallCommand::Answer, None, None).is_err());
+    }
+
+    #[test]
+    fn ringing_stops_when_the_call_changes() {
+        let ringing = call(CallPhase::Ringing, true);
+        assert!(keeps_ringing(Some(&ringing), "c"));
+        assert!(!keeps_ringing(Some(&ringing), "other"));
+        assert!(!keeps_ringing(Some(&call(CallPhase::Active, true)), "c"));
+        assert!(!keeps_ringing(None, "c"));
     }
 
     #[test]
