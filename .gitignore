@@ -12,3 +12,6 @@ dist/
 
 # Built by build.rs from mac-app/voice-helper
 mac-app/src-tauri/binaries/
+
+# macOS Finder files
+.DS_Store
