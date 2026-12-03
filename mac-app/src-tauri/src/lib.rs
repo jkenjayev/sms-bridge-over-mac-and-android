@@ -4,6 +4,7 @@
 //! * `lan`   - WebSocket server on the local network + mDNS advertisement (preferred path).
 //! * `usb`   - keeps `adb reverse` set up while USB is the selected link (frames arrive via `lan`).
 //! * `ble`   - Bluetooth LE central that connects to the phone while Bluetooth is selected.
+//! * `voice` - Swift helper: Bluetooth hands-free so call audio plays on the Mac.
 //! * `relay` - outbound WebSocket to the self-hosted relay (last-resort fallback).
 //! All of them hand raw frames to `router`, which decrypts them and updates `state`.
 
@@ -20,6 +21,7 @@ mod state;
 mod store;
 mod tray;
 mod usb;
+mod voice;
 
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
@@ -32,11 +34,13 @@ pub fn run() {
         .init();
 
     let state = Arc::new(state::AppState::load());
+    let voice = voice::Voice::new();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(state.clone())
+        .manage(voice.clone())
         .setup(move |app| {
             let _ = app.notification().request_permission();
             tray::build(app.handle())?;
@@ -46,6 +50,7 @@ pub fn run() {
             tauri::async_runtime::spawn(lan::run_mdns(state.clone()));
             tauri::async_runtime::spawn(usb::run(handle.clone(), state.clone()));
             tauri::async_runtime::spawn(ble::run(handle.clone(), state.clone()));
+            tauri::async_runtime::spawn(voice::run(handle.clone(), voice.clone()));
             tauri::async_runtime::spawn(relay::run_client(handle, state.clone()));
             Ok(())
         })
@@ -68,6 +73,12 @@ pub fn run() {
             commands::open_link,
             commands::call_action,
             commands::current_call,
+            commands::voice_status,
+            commands::voice_devices,
+            commands::voice_connect,
+            commands::voice_forget,
+            commands::voice_route,
+            commands::voice_prefer,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {

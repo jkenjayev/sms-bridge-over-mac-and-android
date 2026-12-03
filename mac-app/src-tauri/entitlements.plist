@@ -5,5 +5,8 @@
   <!-- Hardened runtime (required for notarization) blocks Bluetooth unless declared. -->
   <key>com.apple.security.device.bluetooth</key>
   <true/>
+  <!-- Microphone for call audio on the Mac (Bluetooth hands-free). -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
 </dict>
 </plist>

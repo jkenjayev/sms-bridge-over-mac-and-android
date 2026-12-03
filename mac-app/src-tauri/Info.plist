@@ -8,6 +8,9 @@
   <!-- Shown the first time the app talks to devices on the local network (Wi-Fi link). -->
   <key>NSLocalNetworkUsageDescription</key>
   <string>SMS Bridge finds your phone on the local network to receive its text messages.</string>
+  <!-- Shown the first time a phone call's voice is moved to this Mac. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>SMS Bridge sends your voice to the phone call when the call is on this Mac.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_smsbridge._tcp</string>

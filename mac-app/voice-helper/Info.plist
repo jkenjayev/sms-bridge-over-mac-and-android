@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Embedded into the helper binary (__TEXT,__info_plist). Without the usage strings macOS
+     kills a command-line tool the moment it touches Bluetooth or the microphone. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>uz.bellissimo.smsbridge.voice-helper</string>
+  <key>CFBundleName</key>
+  <string>SMS Bridge Voice</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>SMS Bridge connects to your phone as a Bluetooth hands-free device so calls can be heard on this Mac.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>SMS Bridge sends your voice to the phone call when the call is on this Mac.</string>
+</dict>
+</plist>

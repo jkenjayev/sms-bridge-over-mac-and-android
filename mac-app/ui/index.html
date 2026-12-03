@@ -68,6 +68,32 @@
         <p class="link-hint" data-link-hint></p>
       </section>
 
+      <section class="voice" aria-labelledby="voice-title">
+        <div class="voice-head">
+          <span id="voice-title" class="voice-title">Calls on this Mac</span>
+          <span id="voice-badge" class="voice-badge" data-state="off">Off</span>
+        </div>
+        <div id="voice-setup">
+          <p class="voice-text">Hear and talk on calls here, like a Bluetooth headset. First pair the phone with this Mac in System Settings, Bluetooth.</p>
+          <div class="voice-row">
+            <select id="voice-device" aria-label="Phone for calls" hidden></select>
+            <button id="voice-find" type="button">Find phone</button>
+            <button id="voice-connect" class="primary" type="button" hidden>Use for calls</button>
+          </div>
+        </div>
+        <div id="voice-ready" hidden>
+          <div class="voice-row">
+            <span id="voice-device-name" class="voice-device"></span>
+            <button id="voice-forget" class="quiet" type="button">Turn off</button>
+          </div>
+          <div class="link-picker compact voice-prefer" role="group" aria-label="New calls play on">
+            <button type="button" data-prefer="mac">Calls on Mac</button>
+            <button type="button" data-prefer="phone">Calls on phone</button>
+          </div>
+        </div>
+        <p id="voice-hint" class="link-hint"></p>
+      </section>
+
       <nav id="threads" class="threads" aria-label="Conversations"></nav>
       <p id="threads-empty" class="empty">New texts will appear here as they arrive on your phone.</p>
     </aside>
@@ -82,6 +108,7 @@
         <div class="call-buttons">
           <button id="call-answer" class="call-btn answer" type="button">Answer</button>
           <button id="call-decline" class="call-btn decline" type="button">Decline</button>
+          <button id="call-voice" class="call-btn voice" type="button" hidden></button>
           <button id="call-hangup" class="call-btn decline" type="button">Hang up</button>
         </div>
       </div>

@@ -10,6 +10,13 @@ function initials(text) {
   return letters.slice(0, 2).map((w) => Array.from(w)[0]).join("").toUpperCase();
 }
 
+let voice = null;
+
+function renderNote() {
+  const onMac = voice && voice.link === "connected" && voice.prefer === "mac";
+  document.getElementById("note").textContent = onMac ? "Answer to talk on this Mac" : "Voice stays on your phone";
+}
+
 function render(call) {
   if (!call) return;
   const who = call.contact_name || call.address || "Unknown number";
@@ -28,4 +35,6 @@ async function act(action) {
 document.getElementById("answer").addEventListener("click", () => act("answer"));
 document.getElementById("decline").addEventListener("click", () => act("decline"));
 listen("call", (event) => render(event.payload));
+listen("voice", (event) => { voice = event.payload; renderNote(); });
+invoke("voice_status").then((v) => { voice = v; renderNote(); }).catch(() => {});
 invoke("current_call").then(render).catch(() => {});

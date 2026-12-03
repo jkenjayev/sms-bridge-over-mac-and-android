@@ -9,3 +9,6 @@ android/local.properties
 *.keystore
 *.jks
 dist/
+
+# Built by build.rs from mac-app/voice-helper
+mac-app/src-tauri/binaries/

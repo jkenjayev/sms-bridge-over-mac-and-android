@@ -6,7 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const state = { messages: [], selected: null, status: null, call: null, hiddenCall: null };
+const state = { messages: [], selected: null, status: null, call: null, hiddenCall: null, voice: null };
 
 const linkLabels = {
   wifi: "Connected over Wi-Fi",
@@ -248,7 +248,100 @@ function codeChip(message) {
   return chip;
 }
 
-// ----- Calls: the phone carries the call and the voice; the Mac only controls it. -----
+// ----- Call audio on the Mac: the phone sees this Mac as a Bluetooth hands-free device. -----
+
+const voiceBadges = { off: "Off", connecting: "Connecting…", connected: "Ready" };
+
+function voiceReady() {
+  return state.voice?.link === "connected";
+}
+
+function renderVoice() {
+  const v = state.voice;
+  if (!v) return;
+  const configured = Boolean(v.address);
+  $("voice-setup").hidden = configured;
+  $("voice-ready").hidden = !configured;
+  const badge = $("voice-badge");
+  const link = configured ? v.link : "off";
+  badge.dataset.state = link;
+  badge.textContent = v.audio ? "On call" : voiceBadges[link] || "Off";
+  $("voice-device-name").textContent = v.device || "Phone";
+  for (const button of document.querySelectorAll("[data-prefer]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.prefer === v.prefer));
+  }
+  let hint = "";
+  if (v.error) hint = v.error;
+  else if (configured && v.link !== "connected") hint = "Waiting for the phone over Bluetooth. Keep Bluetooth on and the phone nearby.";
+  else if (configured) hint = v.prefer === "mac" ? "Answered calls play on this Mac." : "Calls stay on the phone. You can move one to the Mac while it runs.";
+  $("voice-hint").textContent = hint;
+  $("voice-hint").classList.toggle("problem", Boolean(v.error));
+  renderCall();
+}
+
+$("voice-find").addEventListener("click", async () => {
+  const select = $("voice-device");
+  $("voice-find").disabled = true;
+  $("voice-hint").textContent = "Looking for paired phones…";
+  try {
+    const devices = await invoke("voice_devices");
+    select.replaceChildren(...devices.map((d) => {
+      const option = el("option", "", d.name);
+      option.value = d.address;
+      return option;
+    }));
+    const found = devices.length > 0;
+    select.hidden = !found;
+    $("voice-connect").hidden = !found;
+    $("voice-hint").textContent = found
+      ? "Pick your phone, then “Use for calls”."
+      : "No paired phone found. Pair it in System Settings, Bluetooth, then try again.";
+  } catch (e) {
+    $("voice-hint").textContent = String(e);
+  } finally {
+    $("voice-find").disabled = false;
+  }
+});
+
+$("voice-connect").addEventListener("click", async () => {
+  try {
+    state.voice = await invoke("voice_connect", { address: $("voice-device").value });
+    renderVoice();
+  } catch (e) {
+    $("voice-hint").textContent = String(e);
+  }
+});
+
+$("voice-forget").addEventListener("click", async () => {
+  try {
+    state.voice = await invoke("voice_forget");
+    renderVoice();
+  } catch (e) {
+    $("voice-hint").textContent = String(e);
+  }
+});
+
+for (const button of document.querySelectorAll("[data-prefer]")) {
+  button.addEventListener("click", async () => {
+    try {
+      state.voice = await invoke("voice_prefer", { to: button.dataset.prefer });
+      renderVoice();
+    } catch (e) {
+      $("voice-hint").textContent = String(e);
+    }
+  });
+}
+
+$("call-voice").addEventListener("click", async () => {
+  showError("compose-error", "");
+  try {
+    await invoke("voice_route", { to: state.voice?.audio ? "phone" : "mac" });
+  } catch (e) {
+    showError("compose-error", String(e));
+  }
+});
+
+// ----- Calls: the phone carries the call; the voice is on the phone or, over Bluetooth, on this Mac. -----
 let callTimer = null;
 
 function callName(call) {
@@ -266,7 +359,13 @@ function renderCall() {
   const active = call.phase === "active";
   $("call-status").textContent = ringing ? "Incoming call" : active ? "On a call" : call.phase === "missed" ? "Missed call" : "Call ended";
   $("call-who").textContent = callName(call);
-  $("call-note").textContent = active || ringing ? "The voice stays on your phone." : "";
+  const onMac = Boolean(state.voice?.audio);
+  let note = "";
+  if (active) note = onMac ? "You're talking on this Mac." : "The voice is on your phone.";
+  else if (ringing) note = voiceReady() && state.voice.prefer === "mac" ? "Answer to talk on this Mac." : "The voice will be on your phone.";
+  $("call-note").textContent = note;
+  $("call-voice").hidden = !(active && voiceReady());
+  $("call-voice").textContent = onMac ? "Move to phone" : "Move to Mac";
   $("call-answer").hidden = !(ringing && call.incoming);
   $("call-decline").hidden = !ringing;
   $("call-hangup").hidden = !active;
@@ -393,6 +492,10 @@ listen("message_updated", (event) => {
   if (i >= 0) state.messages[i] = event.payload;
   render();
 });
+listen("voice", (event) => {
+  state.voice = event.payload;
+  renderVoice();
+});
 listen("pairing_failed", (event) => showError("pair-error", String(event.payload)));
 
 (async function start() {
@@ -400,7 +503,9 @@ listen("pairing_failed", (event) => showError("pair-error", String(event.payload
   await refreshStatus();
   state.messages = await invoke("list_messages");
   state.call = await invoke("current_call");
+  state.voice = await invoke("voice_status");
   render();
+  renderVoice();
   renderCall();
   setInterval(refreshStatus, 5000);
 })();

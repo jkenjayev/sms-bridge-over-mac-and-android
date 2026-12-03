@@ -144,7 +144,25 @@ input, textarea {
 .meta.out { align-self: flex-end; }
 .meta.failed { color: var(--danger); }
 
-/* Incoming and active calls. The voice stays on the phone. */
+/* Call audio on the Mac (Bluetooth hands-free). */
+.voice { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.voice-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.voice-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.voice-badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--sidebar); color: var(--muted); }
+.voice-badge[data-state="connected"] { background: #dff3e6; color: #1d6b3d; }
+.voice-badge[data-state="connecting"] { background: #fff3d6; color: #7a5a10; }
+@media (prefers-color-scheme: dark) {
+  .voice-badge[data-state="connected"] { background: #17382b; color: #8fd6a9; }
+  .voice-badge[data-state="connecting"] { background: #43361a; color: #f0cf7c; }
+}
+.voice-text { margin: 8px 0; font-size: 12.5px; color: var(--muted); }
+.voice-row { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+.voice-row select { flex: 1; min-width: 0; }
+.voice-device { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.voice-prefer { grid-template-columns: repeat(2, 1fr); }
+[hidden] { display: none !important; }
+
+/* Incoming and active calls. */
 .call-banner {
   display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px;
   background: #e8f6ee; border-bottom: 1px solid var(--line);
@@ -164,6 +182,7 @@ input, textarea {
 .call-btn { border: 0; border-radius: 999px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; color: #fff; }
 .call-btn.answer { background: #2e9e5b; }
 .call-btn.decline { background: #c4373b; }
+.call-btn.voice { background: #3d5a80; }
 .call-btn:hover { filter: brightness(1.08); }
 .call-btn:focus-visible, .call-start:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .call-btn[hidden], .call-start[hidden] { display: none; }

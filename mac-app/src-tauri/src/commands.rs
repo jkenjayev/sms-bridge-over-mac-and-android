@@ -7,7 +7,7 @@ use bridge_core::protocol::{new_id, now_ms, CallCommand, Envelope, Payload};
 use regex::Regex;
 use serde::Serialize;
 use std::sync::{Arc, LazyLock};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 const MAX_REPLY_CHARS: usize = 1_600; // ten SMS parts
@@ -144,6 +144,47 @@ pub fn call_action(
 #[tauri::command]
 pub fn current_call(state: AppStateRef<'_>) -> Option<crate::calls::UiCall> {
     state.current_call()
+}
+
+type VoiceRef<'a> = State<'a, Arc<crate::voice::Voice>>;
+
+#[tauri::command]
+pub fn voice_status(voice: VoiceRef<'_>) -> crate::voice::VoiceStatus {
+    voice.status()
+}
+
+/// Paired Bluetooth phones the Mac could use for call audio.
+#[tauri::command]
+pub async fn voice_devices(voice: VoiceRef<'_>) -> Result<Vec<crate::voice::VoiceDevice>, String> {
+    voice.devices().await
+}
+
+#[tauri::command]
+pub fn voice_connect(app: AppHandle, voice: VoiceRef<'_>, address: String) -> Result<crate::voice::VoiceStatus, String> {
+    let status = voice.connect(&address)?;
+    let _ = app.emit("voice", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn voice_forget(app: AppHandle, voice: VoiceRef<'_>) -> Result<crate::voice::VoiceStatus, String> {
+    let status = voice.forget()?;
+    let _ = app.emit("voice", &status);
+    Ok(status)
+}
+
+/// Moves the voice of the current call to the Mac or back to the phone.
+#[tauri::command]
+pub fn voice_route(voice: VoiceRef<'_>, to: String) -> Result<(), String> {
+    voice.route(crate::voice::Route::parse(&to)?)
+}
+
+/// Where new calls should play when the phone is connected for call audio.
+#[tauri::command]
+pub fn voice_prefer(app: AppHandle, voice: VoiceRef<'_>, to: String) -> Result<crate::voice::VoiceStatus, String> {
+    let status = voice.prefer(crate::voice::Route::parse(&to)?)?;
+    let _ = app.emit("voice", &status);
+    Ok(status)
 }
 
 /// Opens a link from a message in the default browser. Validated here, not in JavaScript.

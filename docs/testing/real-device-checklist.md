@@ -109,6 +109,19 @@ Only when you have a Developer ID (see `docs/changes/2026-12-02-mac-install-sign
 - [ ] Download the DMG on a second Mac (for example through a chat app or browser, so it is quarantined), drag to Applications, open. **No "damaged" or "unidentified developer" warning.**
 - [ ] First launch asks only for Bluetooth, Local Network and Notifications.
 
+## 11. Call audio on the Mac (Bluetooth hands-free)
+
+- [ ] Mac System Settings, Bluetooth: pair the phone. On the phone, the Mac's Bluetooth details have **Phone calls** on.
+- [ ] SMS Bridge sidebar, **Calls on this Mac**: Find phone lists the phone. **Use for calls**: badge goes "Connecting…" then **Ready**.
+- [ ] Incoming call: Mac banner says "Answer to talk on this Mac". Answer on the Mac. macOS asks for the microphone the first time: allow.
+- [ ] Caller is heard on the Mac speakers; the caller hears you through the Mac mic, with no echo.
+- [ ] **Move to phone** during the call: voice goes to the phone. **Move to Mac**: back on the Mac.
+- [ ] Hang up from the Mac. Badge back to **Ready**.
+- [ ] Call from the Mac (Call button in a conversation): voice on the Mac.
+- [ ] Pick **Calls on phone**, call again: voice stays on (or returns within a second to) the phone.
+- [ ] Phone Bluetooth off then on: badge "Connecting…" then **Ready** within about 30 seconds.
+- [ ] If the hint says "macOS did not create an audio device", note macOS version and phone model.
+
 ## Logs
 
 - Mac: terminal running `cargo tauri dev` (set `RUST_LOG=debug` for more).
