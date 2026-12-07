@@ -13,8 +13,13 @@ function initials(text) {
 let voice = null;
 
 function renderNote() {
-  const onMac = voice && voice.link === "connected" && voice.prefer === "mac";
-  document.getElementById("note").textContent = onMac ? "Answer to talk on this Mac" : "Voice stays on your phone";
+  const advice = window.VoiceNote.answerAdvice(voice);
+  const note = document.getElementById("note");
+  note.textContent = advice.note;
+  note.classList.toggle("warn", advice.warn);
+  const answer = document.getElementById("answer");
+  answer.title = advice.answerLabel;
+  answer.setAttribute("aria-label", advice.answerLabel);
 }
 
 function render(call) {

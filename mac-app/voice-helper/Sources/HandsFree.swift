@@ -9,6 +9,12 @@ private let handsFreeGatewayUUID: BluetoothSDPUUID16 = 0x111F
 private let reconnectDelay: TimeInterval = 15
 private let deviceLookupTries = 10
 private let deviceLookupPause: TimeInterval = 0.3
+/// After a call goes active on a "Calls on Mac" setup, wait this long for the phone to open the
+/// voice channel by itself, then ask it to, up to `voicePullAttempts` times.
+private let voicePullDelay: TimeInterval = 2
+private let voicePullAttempts = 3
+private let microphoneDeniedMessage =
+    "Allow the microphone for SMS Bridge in System Settings, Privacy & Security, so the caller can hear you."
 
 final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
     private let emit: (String) -> Void
@@ -20,6 +26,11 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
     private var lastSent: HelperState?
     private var state = HelperState() { didSet { publish() } }
     private var reconnectTimer: Timer?
+    // Per call: where the user moved the voice by hand, and how hard we have asked the phone.
+    private var routeOverride: AudioRoute?
+    private var pullAttempts = 0
+    private var pullGaveUp = false
+    private var pullTimer: Timer?
 
     init(emit: @escaping (String) -> Void) {
         self.emit = emit
@@ -65,7 +76,23 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
         }
         self.address = address
         state.device = device.name
+        requestMicrophone()
         open(device)
+    }
+
+    /// Ask now, while the user is setting this up, not in the middle of the first call (where
+    /// the caller would hear silence until the prompt is answered).
+    private func requestMicrophone() {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            return
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { granted in
+                if !granted { DispatchQueue.main.async { self.emit(errorEvent(microphoneDeniedMessage)) } }
+            }
+        default:
+            emit(errorEvent(microphoneDeniedMessage))
+        }
     }
 
     private func open(_ device: IOBluetoothDevice) {
@@ -87,6 +114,7 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
         reconnectTimer?.invalidate()
         reconnectTimer = nil
         stopAudio()
+        resetCall()
         handsFree?.delegate = nil
         handsFree?.disconnect()
         handsFree = nil
@@ -119,13 +147,66 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
             emit(errorEvent("The phone is not connected over Bluetooth hands-free."))
             return
         }
+        // Only a move during a call counts as a manual choice; it ends with the call.
+        routeOverride = state.call == .idle ? nil : route
+        pullAttempts = 0
+        pullGaveUp = false
         switch route {
         case .mac:
             if !handsFree.isSCOConnected() { handsFree.transferAudioToComputer() }
+            scheduleVoiceCheck()
         case .phone:
+            cancelVoiceCheck()
             stopAudio()
             handsFree.transferAudioToPhone()
         }
+    }
+
+    // MARK: Getting the voice onto the Mac
+
+    private var wantedRoute: AudioRoute { effectiveRoute(prefer: state.prefer, override: routeOverride) }
+
+    private func currentPull() -> VoicePull {
+        voicePull(route: wantedRoute, link: state.link, call: state.call, sco: state.sco,
+                  attempts: pullAttempts, maxAttempts: voicePullAttempts)
+    }
+
+    private func cancelVoiceCheck() {
+        pullTimer?.invalidate()
+        pullTimer = nil
+    }
+
+    /// If the call is on the Mac's side but the phone has not opened the voice channel, check
+    /// again shortly and ask the phone to send it.
+    private func scheduleVoiceCheck() {
+        cancelVoiceCheck()
+        guard !pullGaveUp, currentPull() != .nothing else { return }
+        pullTimer = Timer.scheduledTimer(withTimeInterval: voicePullDelay, repeats: false) { [weak self] _ in
+            self?.checkVoice()
+        }
+    }
+
+    private func checkVoice() {
+        pullTimer = nil
+        switch currentPull() {
+        case .nothing:
+            return
+        case .pull:
+            pullAttempts += 1
+            handsFree?.transferAudioToComputer()
+            scheduleVoiceCheck()
+        case .giveUp:
+            pullGaveUp = true
+            emit(errorEvent("The phone kept the call voice on the phone. Press Move to Mac, or check that Phone calls is on for this Mac in the phone's Bluetooth settings."))
+        }
+    }
+
+    /// A call ended (or the link dropped): forget the per-call state.
+    private func resetCall() {
+        cancelVoiceCheck()
+        routeOverride = nil
+        pullAttempts = 0
+        pullGaveUp = false
     }
 
     private func startAudio() {
@@ -133,7 +214,7 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
         AVCaptureDevice.requestAccess(for: .audio) { granted in
             DispatchQueue.main.async {
                 guard granted else {
-                    self.emit(errorEvent("Allow the microphone for SMS Bridge in System Settings, Privacy & Security, so the caller can hear you."))
+                    self.emit(errorEvent(microphoneDeniedMessage))
                     return
                 }
                 self.attachAudio(address: address, triesLeft: deviceLookupTries)
@@ -170,6 +251,7 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
 
     private func updateCall() {
         state.call = callState(callActive: callActive, callSetup: callSetup)
+        if state.call == .idle { resetCall() } else { scheduleVoiceCheck() }
     }
 
     // MARK: IOBluetoothHandsFreeDelegate
@@ -192,8 +274,11 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
     func handsFree(_ device: IOBluetoothHandsFree!, scoConnectionOpened status: NSNumber!) {
         guard status?.int32Value == kIOReturnSuccess else { return }
         state.sco = true
-        // The user chose to keep calls on the phone: hand the voice straight back.
-        if state.prefer == .phone && state.call != .idle {
+        cancelVoiceCheck()
+        pullAttempts = 0
+        pullGaveUp = false
+        // The call is meant to stay on the phone: hand the voice straight back.
+        if wantedRoute == .phone && state.call != .idle {
             handsFree?.transferAudioToPhone()
             return
         }
@@ -203,6 +288,8 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
     func handsFree(_ device: IOBluetoothHandsFree!, scoConnectionClosed status: NSNumber!) {
         state.sco = false
         stopAudio()
+        // The phone dropped the voice while the call should be on the Mac: bring it back.
+        scheduleVoiceCheck()
     }
 
     // MARK: IOBluetoothHandsFreeDeviceDelegate

@@ -17,6 +17,7 @@
 - Android app can connect to the Mac over a USB cable (`adb reverse tcp:48484 tcp:48484`), tried after Wi-Fi and before the relay.
 
 ### Fixed
+- Mac call audio: the voice is pulled to the Mac automatically after answering, a manual Move to Mac/phone sticks for the call, the microphone is requested during setup, and the Answer button warns when the Mac cannot take the voice. See `docs/changes/2026-12-07-call-audio-reliability.md`.
 - Mac: **Unpair** did nothing because the webview can't show `window.confirm`. It now uses an in-app dialog and shows errors inline.
 
 ### Changed

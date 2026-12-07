@@ -362,8 +362,11 @@ function renderCall() {
   const onMac = Boolean(state.voice?.audio);
   let note = "";
   if (active) note = onMac ? "You're talking on this Mac." : "The voice is on your phone.";
-  else if (ringing) note = voiceReady() && state.voice.prefer === "mac" ? "Answer to talk on this Mac." : "The voice will be on your phone.";
+  const advice = window.VoiceNote.answerAdvice(state.voice);
+  if (ringing) note = `${advice.note}.`;
   $("call-note").textContent = note;
+  $("call-note").classList.toggle("warn", ringing && advice.warn);
+  $("call-answer").textContent = ringing ? advice.answerLabel : "Answer";
   $("call-voice").hidden = !(active && voiceReady());
   $("call-voice").textContent = onMac ? "Move to phone" : "Move to Mac";
   $("call-answer").hidden = !(ringing && call.incoming);

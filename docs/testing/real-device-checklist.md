@@ -120,6 +120,10 @@ Only when you have a Developer ID (see `docs/changes/2026-12-02-mac-install-sign
 - [ ] Call from the Mac (Call button in a conversation): voice on the Mac.
 - [ ] Pick **Calls on phone**, call again: voice stays on (or returns within a second to) the phone.
 - [ ] Phone Bluetooth off then on: badge "Connecting…" then **Ready** within about 30 seconds.
+- [ ] Call answered on the Mac while the phone keeps the voice: within about 2 to 6 s the voice moves to the Mac by itself.
+- [ ] First run only: macOS asks for the microphone right after **Use for calls**, not during the call.
+- [ ] Turn the phone's Bluetooth off (Calls on Mac still selected), then call: banner shows the amber "Mac audio not ready: voice on phone" and the button says **Answer on phone**.
+- [ ] **Calls on phone**, call, **Move to Mac**: the voice stays on the Mac until hang-up.
 - [ ] If the hint says "macOS did not create an audio device", note macOS version and phone model.
 
 ## Logs
