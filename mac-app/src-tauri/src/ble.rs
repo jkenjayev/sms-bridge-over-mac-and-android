@@ -40,6 +40,45 @@ pub fn tags_match(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Why a phone that advertises our service was not used. Later variants are more telling,
+/// so the largest one seen in a scan round is the one shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Failure {
+    /// Could not connect, discover services or read the tag (often temporary).
+    Connect,
+    /// Connected, but the phone has no tag characteristic: a different app version.
+    NoTag,
+    /// Connected and read the tag, but it is not ours: the phone is paired with another Mac.
+    Mismatch,
+}
+
+/// What one scan round found.
+struct Scan {
+    found: Option<Peripheral>,
+    saw_phone: bool,
+    failure: Option<Failure>,
+}
+
+/// The hint to show after a scan round that did not end in a connection.
+fn scan_hint(saw_phone: bool, failure: Option<Failure>) -> &'static str {
+    match failure {
+        Some(Failure::Mismatch) => {
+            "Found a phone over Bluetooth, but it is paired with a different Mac. Unpair on both and pair again."
+        }
+        Some(Failure::NoTag) => {
+            "Found the phone, but its SMS Bridge app is a different version. Install the matching app on the phone."
+        }
+        Some(Failure::Connect) => {
+            "Found the phone but could not connect. Turn Bluetooth off and on on the phone and wait a few seconds."
+        }
+        None if saw_phone => "Found the phone, connecting…",
+        None => {
+            "No phone found over Bluetooth yet. On the phone pick Bluetooth and keep SMS Bridge open. \
+             If this stays, check System Settings > Privacy & Security > Bluetooth."
+        }
+    }
+}
+
 fn set_hint(app: &AppHandle, state: &Arc<AppState>, hint: Option<&str>) {
     if state.set_hint(LinkMode::Bluetooth, hint.map(str::to_owned)) {
         router::emit_status(app, state);
@@ -51,8 +90,11 @@ pub async fn run(app: AppHandle, state: Arc<AppState>) {
     let mut targets = state.subscribe_target();
     // Created on first use: creating it is what makes macOS ask for Bluetooth permission.
     let mut manager: Option<Manager> = None;
+    // What the last scan round found, so the hint does not flip back to "Looking…" every retry.
+    let mut last_hint: Option<&'static str> = None;
     loop {
         if *mode.borrow_and_update() != LinkMode::Bluetooth {
+            last_hint = None;
             set_hint(&app, &state, None);
             if mode.changed().await.is_err() {
                 return;
@@ -82,7 +124,7 @@ pub async fn run(app: AppHandle, state: Arc<AppState>) {
             }
         }
         if let Some(m) = manager.as_ref() {
-            session(&app, &state, m, &target, &mut mode, &mut targets).await;
+            session(&app, &state, m, &target, &mut mode, &mut targets, &mut last_hint).await;
         }
         tokio::select! {
             _ = tokio::time::sleep(RETRY_DELAY) => {}
@@ -103,40 +145,55 @@ async fn session(
     target: &Target,
     mode: &mut tokio::sync::watch::Receiver<LinkMode>,
     targets: &mut tokio::sync::watch::Receiver<Option<Target>>,
+    last_hint: &mut Option<&'static str>,
 ) {
     let Some(adapter) = first_adapter(manager).await else {
         set_hint(app, state, Some("Turn Bluetooth on in the Mac's menu bar."));
         return;
     };
-    set_hint(app, state, Some("Looking for your phone over Bluetooth. Keep SMS Bridge open on the phone."));
+    set_hint(
+        app,
+        state,
+        Some(last_hint.unwrap_or("Looking for your phone over Bluetooth. Keep SMS Bridge open on the phone.")),
+    );
     if let Err(e) = adapter.start_scan(ScanFilter { services: vec![uuid(BLE_SERVICE_UUID)] }).await {
         tracing::warn!(error = %e, "Bluetooth scan failed");
         set_hint(app, state, Some("Bluetooth scan failed. Check that Bluetooth is on."));
         return;
     }
-    let found = find_own_phone(&adapter, &target.ble_tag, mode).await;
+    let scan = find_own_phone(&adapter, &target.ble_tag, mode).await;
     let _ = adapter.stop_scan().await;
-    let Some(peripheral) = found else {
+    let Some(peripheral) = scan.found else {
+        if *mode.borrow() == LinkMode::Bluetooth {
+            tracing::info!(saw_phone = scan.saw_phone, failure = ?scan.failure, "no Bluetooth phone this round");
+            let hint = scan_hint(scan.saw_phone, scan.failure);
+            *last_hint = Some(hint);
+            set_hint(app, state, Some(hint));
+        }
         return;
     };
+    *last_hint = None;
     set_hint(app, state, None);
     serve(app, state, peripheral, mode, targets).await;
 }
 
-/// Scans for up to [`SCAN_WINDOW`], returning a connected peripheral whose tag matches.
+/// Scans for up to [`SCAN_WINDOW`]. A phone whose tag matches comes back connected; every other
+/// outcome is described in [`Scan`] so the user can be told what is wrong.
 async fn find_own_phone(
     adapter: &Adapter,
     tag: &[u8; 12],
     mode: &mut tokio::sync::watch::Receiver<LinkMode>,
-) -> Option<Peripheral> {
+) -> Scan {
     let service = uuid(BLE_SERVICE_UUID);
+    let mut scan = Scan { found: None, saw_phone: false, failure: None };
     let mut rejected = HashSet::new();
     let deadline = Instant::now() + SCAN_WINDOW;
     while Instant::now() < deadline {
         if *mode.borrow() != LinkMode::Bluetooth {
-            return None;
+            return scan;
         }
-        for p in adapter.peripherals().await.ok()? {
+        let Ok(peripherals) = adapter.peripherals().await else { return scan };
+        for p in peripherals {
             let id = p.id();
             if rejected.contains(&id) {
                 continue;
@@ -145,29 +202,41 @@ async fn find_own_phone(
             if !advertises {
                 continue;
             }
-            match tokio::time::timeout(CONNECT_TIMEOUT, check_tag(&p, tag)).await {
-                Ok(true) => return Some(p),
-                _ => {
-                    rejected.insert(id);
-                    let _ = p.disconnect().await;
+            scan.saw_phone = true;
+            let failure = match tokio::time::timeout(CONNECT_TIMEOUT, check_tag(&p, tag)).await {
+                Ok(Ok(())) => {
+                    scan.found = Some(p);
+                    return scan;
                 }
+                Ok(Err(failure)) => failure,
+                Err(_) => Failure::Connect,
+            };
+            scan.failure = scan.failure.max(Some(failure));
+            // A wrong tag or app version will not fix itself this round; a failed connection might.
+            if failure != Failure::Connect {
+                rejected.insert(id);
             }
+            let _ = p.disconnect().await;
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    None
+    scan
 }
 
 /// Connects, discovers services and compares the phone's tag with ours.
-async fn check_tag(p: &Peripheral, expected: &[u8; 12]) -> bool {
+async fn check_tag(p: &Peripheral, expected: &[u8; 12]) -> Result<(), Failure> {
     if p.connect().await.is_err() || p.discover_services().await.is_err() {
-        return false;
+        return Err(Failure::Connect);
     }
     let tag_uuid = uuid(BLE_TAG_CHAR_UUID);
     let Some(c) = p.characteristics().into_iter().find(|c| c.uuid == tag_uuid) else {
-        return false;
+        return Err(Failure::NoTag);
     };
-    p.read(&c).await.is_ok_and(|tag| tags_match(&tag, expected))
+    match p.read(&c).await {
+        Ok(tag) if tags_match(&tag, expected) => Ok(()),
+        Ok(_) => Err(Failure::Mismatch),
+        Err(_) => Err(Failure::Connect),
+    }
 }
 
 /// Moves frames both ways until the phone disconnects, the link is deselected or pairing changes.
@@ -241,6 +310,33 @@ async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worst_failure_wins() {
+        assert!(Failure::Mismatch > Failure::NoTag && Failure::NoTag > Failure::Connect);
+        assert_eq!(Some(Failure::Connect).max(Some(Failure::Mismatch)), Some(Failure::Mismatch));
+        assert_eq!(None.max(Some(Failure::Connect)), Some(Failure::Connect));
+        assert_eq!(Some(Failure::NoTag).max(Some(Failure::Connect)), Some(Failure::NoTag));
+    }
+
+    #[test]
+    fn each_outcome_has_its_own_hint() {
+        let hints = [
+            scan_hint(true, Some(Failure::Mismatch)),
+            scan_hint(true, Some(Failure::NoTag)),
+            scan_hint(true, Some(Failure::Connect)),
+            scan_hint(true, None),
+            scan_hint(false, None),
+        ];
+        for (i, a) in hints.iter().enumerate() {
+            assert!(!a.is_empty());
+            for b in &hints[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+        assert!(scan_hint(true, Some(Failure::Mismatch)).contains("different Mac"));
+        assert!(scan_hint(false, None).contains("Privacy & Security"));
+    }
 
     #[test]
     fn tag_comparison() {
