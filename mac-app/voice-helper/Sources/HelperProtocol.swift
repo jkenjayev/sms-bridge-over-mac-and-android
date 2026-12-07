@@ -119,6 +119,18 @@ func voicePull(route: AudioRoute, link: LinkState, call: CallState, sco: Bool,
     return attempts >= maxAttempts ? .giveUp : .pull
 }
 
+/// Shown when macOS reports that the hands-free connection to the phone failed. `code` is the
+/// IOReturn value, kept in the text so a report says exactly what macOS answered.
+func connectFailedMessage(code: Int32) -> String {
+    "The phone did not accept the Bluetooth hands-free connection (code \(code)). "
+        + "On the phone, open Bluetooth settings, open this Mac's entry and turn on Phone calls (Call audio)."
+}
+
+/// Shown when the phone's voice channel (SCO) fails to open.
+func scoFailedMessage(code: Int32) -> String {
+    "The phone's voice channel to this Mac failed to open (code \(code)). Try Move to Mac again."
+}
+
 /// Picks the Core Audio device that carries this phone's Bluetooth voice.
 /// macOS puts the Bluetooth address in the device UID; the name is the fallback.
 func matchAudioDevice(address: String, name: String?, candidates: [(uid: String, name: String)]) -> Int? {

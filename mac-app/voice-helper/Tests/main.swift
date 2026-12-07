@@ -49,6 +49,10 @@ check(voicePull(route: .mac, link: .connected, call: .idle, sco: false, attempts
 check(voicePull(route: .mac, link: .connecting, call: .active, sco: false, attempts: 0, maxAttempts: 3) == .nothing, "no link, no pull")
 check(voicePull(route: .mac, link: .off, call: .active, sco: false, attempts: 5, maxAttempts: 3) == .nothing, "no link, no give-up message")
 
+// Failure messages carry the macOS code and a next step
+check(connectFailedMessage(code: -536870212).contains("-536870212") && connectFailedMessage(code: 1).contains("Phone calls"), "connect failure message")
+check(scoFailedMessage(code: 7).contains("(code 7)"), "voice channel failure message")
+
 // Audio device matching
 let devices = [(uid: "BuiltInSpeakerDevice", name: "MacBook Pro Speakers"),
                (uid: "AA-BB-CC-00-11-22:output", name: "Hilola"),

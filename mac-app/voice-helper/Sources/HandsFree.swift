@@ -261,6 +261,7 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
             reconnectTimer?.invalidate()
             state.link = .connected
         } else {
+            emit(errorEvent(connectFailedMessage(code: status?.int32Value ?? -1)))
             disconnect(forget: false)
             scheduleReconnect()
         }
@@ -272,7 +273,10 @@ final class HandsFreeController: NSObject, IOBluetoothHandsFreeDeviceDelegate {
     }
 
     func handsFree(_ device: IOBluetoothHandsFree!, scoConnectionOpened status: NSNumber!) {
-        guard status?.int32Value == kIOReturnSuccess else { return }
+        guard status?.int32Value == kIOReturnSuccess else {
+            emit(errorEvent(scoFailedMessage(code: status?.int32Value ?? -1)))
+            return
+        }
         state.sco = true
         cancelVoiceCheck()
         pullAttempts = 0
