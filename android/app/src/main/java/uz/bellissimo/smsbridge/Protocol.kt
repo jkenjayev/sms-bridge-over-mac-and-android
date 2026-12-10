@@ -54,6 +54,10 @@ object Envelopes {
             }
             .toString()
 
+    /** Short copied text for the Mac's clipboard (see [ClipText]). */
+    fun clipboardText(text: String): String =
+        base("clipboard_text").put("text", text).toString()
+
     fun ping(): String = base("ping").toString()
     fun pong(): String = base("pong").toString()
 }

@@ -341,6 +341,19 @@ $("call-voice").addEventListener("click", async () => {
   }
 });
 
+// ----- Shared clipboard: short copies on this Mac go to the phone. -----
+$("clip-sync").addEventListener("change", async (event) => {
+  const wanted = event.target.checked;
+  $("clip-error").hidden = true;
+  try {
+    event.target.checked = await invoke("set_clipboard_sync", { on: wanted });
+  } catch (e) {
+    event.target.checked = !wanted;
+    $("clip-error").textContent = String(e);
+    $("clip-error").hidden = false;
+  }
+});
+
 // ----- Calls: the phone carries the call; the voice is on the phone or, over Bluetooth, on this Mac. -----
 let callTimer = null;
 
@@ -507,6 +520,7 @@ listen("pairing_failed", (event) => showError("pair-error", String(event.payload
   state.messages = await invoke("list_messages");
   state.call = await invoke("current_call");
   state.voice = await invoke("voice_status");
+  $("clip-sync").checked = await invoke("clipboard_sync");
   render();
   renderVoice();
   renderCall();

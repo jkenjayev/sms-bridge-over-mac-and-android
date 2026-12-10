@@ -7,7 +7,7 @@ use bridge_core::frame::Frame;
 use bridge_core::otp::{extract_otp, fresh_for_auto_copy};
 use bridge_core::protocol::{now_ms, CallPhase, Envelope, PairRequest, Payload};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_notification::NotificationExt;
 
@@ -136,13 +136,19 @@ fn handle_envelope(app: &AppHandle, state: &Arc<AppState>, envelope: Envelope) {
             let _ = state.send(&Envelope::new(Payload::Pong));
             emit_status(app, state);
         }
+        Payload::ClipboardText { text } => {
+            let clip = app.state::<Arc<crate::clipsync::ClipSync>>();
+            crate::clipsync::receive(app, &clip, &text);
+        }
         Payload::Pong | Payload::SendSms { .. } | Payload::CallAction { .. } | Payload::PairOk { .. } => {}
     }
 }
 
 /// Copies the code and schedules clearing it. Returns false if the clipboard was unavailable.
+/// The code came from the phone, so it is written through `ClipSync` and not sent back.
 fn copy_with_expiry(app: &AppHandle, code: String) -> bool {
-    if let Err(e) = app.clipboard().write_text(code.clone()) {
+    let clip = app.state::<Arc<crate::clipsync::ClipSync>>().inner().clone();
+    if let Err(e) = clip.write(app, &code) {
         tracing::warn!(error = %e, "could not copy code to clipboard");
         return false;
     }
@@ -151,7 +157,7 @@ fn copy_with_expiry(app: &AppHandle, code: String) -> bool {
         tokio::time::sleep(CLIPBOARD_CLEAR_AFTER).await;
         // Only clear if the clipboard still holds this code; never wipe something the user copied since.
         if app.clipboard().read_text().ok().as_deref() == Some(code.as_str()) {
-            let _ = app.clipboard().write_text(String::new());
+            let _ = clip.write(&app, "");
         }
     });
     true

@@ -5,6 +5,7 @@
 //! in Kotlin and checks itself against the test vectors in `crypto::tests`.
 
 pub mod b64;
+pub mod clip;
 pub mod crypto;
 pub mod frame;
 pub mod link;

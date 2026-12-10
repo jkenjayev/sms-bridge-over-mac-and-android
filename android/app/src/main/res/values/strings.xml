@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SMS Bridge</string>
+    <string name="share_to_mac">Copy to Mac</string>
+    <string name="tile_send_clipboard">Send clipboard to Mac</string>
 </resources>

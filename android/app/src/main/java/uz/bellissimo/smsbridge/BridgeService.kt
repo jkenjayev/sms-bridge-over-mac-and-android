@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +16,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import android.widget.Toast
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CompletableDeferred
@@ -147,6 +150,7 @@ class BridgeService : Service() {
             this, phoneStateReceiver, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         Inbox.listener = { scope.launch { drainInbox() } }
+        ClipBridge.sender = { text -> sendLive(Envelopes.clipboardText(text)) }
         // Switching links in the app drops the current one; the loop then starts with the new choice.
         scope.launch { linkMode.drop(1).collect { link?.close() } }
     }
@@ -169,6 +173,7 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         Inbox.listener = null
+        ClipBridge.sender = null
         link?.close()
         discovery?.stop()
         sender.stop()
@@ -198,14 +203,15 @@ class BridgeService : Service() {
     }
 
     /**
-     * Sends right now or not at all. Call updates go stale in seconds, so they are never queued:
-     * a "ringing" that arrives after the call ended would only confuse the Mac.
+     * Sends right now or not at all, and says which. Call updates go stale in seconds, so they
+     * are never queued: a "ringing" that arrives after the call ended would only confuse the Mac.
+     * Clipboard text is not queued either: the user is told at once that the Mac is not connected.
      */
-    private fun sendLive(json: String) {
-        val p = pairing ?: return
-        if (!p.confirmed) return
+    private fun sendLive(json: String): Boolean {
+        val p = pairing ?: return false
+        if (!p.confirmed) return false
         val sealed = Frames.sealed(BridgeCrypto.seal(p.sessionKey, json.toByteArray(), BridgeCrypto.aad(p.pid)))
-        link?.send(sealed)
+        return link?.send(sealed) == true
     }
 
     private fun flush() {
@@ -372,6 +378,7 @@ class BridgeService : Service() {
                 json.optString("body"),
             )
             "call_action" -> handleCallAction(json.optString("action"), json.optString("address"))
+            "clipboard_text" -> ClipText.shareable(json.optString("text"))?.let { putOnClipboard(it) }
             "ping" -> enqueue(Envelopes.pong())
             else -> {}
         }
@@ -388,6 +395,16 @@ class BridgeService : Service() {
                 synchronized(callTracker) { callTracker.expectOutgoing(number) }
                 callControl.dial(number)
             }
+        }
+    }
+
+    /** Text copied on the Mac. Writing the clipboard is allowed in the background; reading is not. */
+    private fun putOnClipboard(text: String) {
+        ContextCompat.getMainExecutor(this).execute {
+            val clipboard = getSystemService(ClipboardManager::class.java) ?: return@execute
+            clipboard.setPrimaryClip(ClipData.newPlainText("From Mac", text))
+            // Android 13 and later show their own "Copied" confirmation.
+            if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied from Mac", Toast.LENGTH_SHORT).show()
         }
     }
 

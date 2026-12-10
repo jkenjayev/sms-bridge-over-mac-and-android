@@ -5,7 +5,6 @@ use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open SMS Bridge", true, None::<&str>)?;
@@ -23,7 +22,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         "copy_code" => {
             let state = app.state::<Arc<AppState>>();
             if let Some(code) = state.latest_otp() {
-                let _ = app.clipboard().write_text(code);
+                let _ = app.state::<Arc<crate::clipsync::ClipSync>>().write(app, &code);
             }
         }
         "quit" => app.exit(0),
