@@ -6,6 +6,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 @media (prefers-color-scheme: dark) { .avatar { background: #343a44; color: #cfd6df; } }
 .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .kind, .sub { color: var(--muted); font-size: 11.5px; }
+.sub.warn { color: #b26a00; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .sub.warn { color: #f0b429; } }
 .who { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .buttons { flex: none; display: flex; gap: 10px; }
 .round { width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; cursor: pointer; }

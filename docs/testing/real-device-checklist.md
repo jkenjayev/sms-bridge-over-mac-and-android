@@ -120,7 +120,24 @@ Only when you have a Developer ID (see `docs/changes/2026-12-02-mac-install-sign
 - [ ] Call from the Mac (Call button in a conversation): voice on the Mac.
 - [ ] Pick **Calls on phone**, call again: voice stays on (or returns within a second to) the phone.
 - [ ] Phone Bluetooth off then on: badge "Connecting…" then **Ready** within about 30 seconds.
+- [ ] Call answered on the Mac while the phone keeps the voice: within about 2 to 6 s the voice moves to the Mac by itself.
+- [ ] First run only: macOS asks for the microphone right after **Use for calls**, not during the call.
+- [ ] Turn the phone's Bluetooth off (Calls on Mac still selected), then call: banner shows the amber "Mac audio not ready: voice on phone" and the button says **Answer on phone**.
+- [ ] **Calls on phone**, call, **Move to Mac**: the voice stays on the Mac until hang-up.
 - [ ] If the hint says "macOS did not create an audio device", note macOS version and phone model.
+
+## 12. Shared clipboard
+
+- [ ] Mac sidebar: **Share copied text** is on.
+- [ ] On the Mac, copy a short word (Cmd+C). Within about 1 s the phone shows Android's "Copied" bar; paste it in any phone app.
+- [ ] Copy 101 characters or more on the Mac: the phone clipboard does not change.
+- [ ] Turn the switch off, copy on the Mac: the phone clipboard does not change. Turn it on again: the old copy is not sent; the next copy is.
+- [ ] Phone: pull down Quick Settings, edit, add **Send clipboard to Mac**. Copy text on the phone, tap the tile: toast "Sent to Mac", Mac notification "Copied from phone", Cmd+V pastes it.
+- [ ] Phone: select text in any app, Share, **Copy to Mac**: same result.
+- [ ] Text that arrived from the phone does not bounce back: the phone gets no "Copied" bar right after sending.
+- [ ] A verification code auto-copied on the Mac is not sent back to the phone.
+- [ ] Mac app closed or link down: tapping the tile says "Mac not connected".
+- [ ] Logs on both sides never contain the copied text.
 
 ## Logs
 

@@ -56,6 +56,9 @@ pub enum Payload {
         #[serde(default)]
         address: Option<String>,
     },
+    /// Either way: short text the user copied, for the other device's clipboard.
+    /// At most `clip::MAX_CLIP_CHARS` characters; the receiver checks again.
+    ClipboardText { text: String },
     /// Mac -> phone: pairing accepted.
     PairOk { mac_name: String },
     Ping,
@@ -188,6 +191,18 @@ mod tests {
         assert_eq!(json["action"], "dial");
         assert!(serde_json::from_str::<Envelope>(r#"{"id":"x","ts":5,"type":"call_action","action":"explode"}"#).is_err());
         assert!(CallPhase::Active.is_live() && !CallPhase::Missed.is_live());
+    }
+
+    #[test]
+    fn clipboard_text_wire_format() {
+        let env = Envelope::new(Payload::ClipboardText { text: "482913".into() });
+        let json = serde_json::to_value(&env).unwrap();
+        assert_eq!(json["type"], "clipboard_text");
+        assert_eq!(json["text"], "482913");
+        let parsed: Envelope =
+            serde_json::from_str(r#"{"id":"x","ts":5,"type":"clipboard_text","text":"hello"}"#).unwrap();
+        assert_eq!(parsed.payload, Payload::ClipboardText { text: "hello".into() });
+        assert!(serde_json::from_str::<Envelope>(r#"{"id":"x","ts":5,"type":"clipboard_text"}"#).is_err());
     }
 
     #[test]

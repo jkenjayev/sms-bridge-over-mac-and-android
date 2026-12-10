@@ -76,4 +76,5 @@ Sideloaded APK on Android 13+: if the SMS permission is greyed out, open App inf
 - Frames are bound to the pairing (AES-GCM associated data), deduplicated by id and dropped if older than 24 hours.
 - Message text is rendered with `textContent` only; the Mac UI has a strict CSP and no network access.
 - Verification codes are auto-copied on arrival and cleared from the clipboard after 60 seconds. Clipboard history apps and Apple Universal Clipboard can still capture them in that window; turn off Handoff or exclude SMS Bridge in those apps if that matters.
-- Nothing logs message bodies, phone numbers or codes. Messages on the Mac live in memory only.
+- Shared clipboard: short copies (up to 100 characters) go from the Mac to the phone automatically while **Share copied text** is on, passwords included; from the phone only when you tap the tile or Share. See `docs/adr/0004-shared-clipboard.md`.
+- Nothing logs message bodies, phone numbers, codes or clipboard text. Messages on the Mac live in memory only.

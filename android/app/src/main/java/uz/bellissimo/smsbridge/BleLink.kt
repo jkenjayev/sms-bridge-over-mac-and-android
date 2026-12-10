@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattServer
 import android.bluetooth.BluetoothGattServerCallback
 import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
@@ -215,7 +216,7 @@ class BleLink(private val context: Context, private val tag: ByteArray) {
         val gatt = server ?: return false
         notifySlot.drainPermits()
         val accepted = if (Build.VERSION.SDK_INT >= 33) {
-            gatt.notifyCharacteristicChanged(device, characteristic, false, chunk) == BluetoothGatt.GATT_SUCCESS
+            gatt.notifyCharacteristicChanged(device, characteristic, false, chunk) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
             run {

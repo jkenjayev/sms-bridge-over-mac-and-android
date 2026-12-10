@@ -98,6 +98,39 @@ func callState(callActive: Bool, callSetup: Int) -> CallState {
     return callSetup == 0 ? .idle : .ringing
 }
 
+/// Where this call's voice should be. A manual "Move to ..." during the call beats the saved
+/// preference, and lasts until the call ends.
+func effectiveRoute(prefer: AudioRoute, override: AudioRoute?) -> AudioRoute {
+    override ?? prefer
+}
+
+enum VoicePull: Equatable {
+    case nothing   // nothing to do
+    case pull      // ask the phone to send the voice to this Mac
+    case giveUp    // asked enough times; tell the user
+}
+
+/// During a call that should be on the Mac, but whose voice channel is not open, decide whether
+/// to ask the phone again. Android does not always open the channel by itself after the call
+/// was answered from the Mac.
+func voicePull(route: AudioRoute, link: LinkState, call: CallState, sco: Bool,
+               attempts: Int, maxAttempts: Int) -> VoicePull {
+    guard route == .mac, link == .connected, call == .active, !sco else { return .nothing }
+    return attempts >= maxAttempts ? .giveUp : .pull
+}
+
+/// Shown when macOS reports that the hands-free connection to the phone failed. `code` is the
+/// IOReturn value, kept in the text so a report says exactly what macOS answered.
+func connectFailedMessage(code: Int32) -> String {
+    "The phone did not accept the Bluetooth hands-free connection (code \(code)). "
+        + "On the phone, open Bluetooth settings, open this Mac's entry and turn on Phone calls (Call audio)."
+}
+
+/// Shown when the phone's voice channel (SCO) fails to open.
+func scoFailedMessage(code: Int32) -> String {
+    "The phone's voice channel to this Mac failed to open (code \(code)). Try Move to Mac again."
+}
+
 /// Picks the Core Audio device that carries this phone's Bluetooth voice.
 /// macOS puts the Bluetooth address in the device UID; the name is the fallback.
 func matchAudioDevice(address: String, name: String?, candidates: [(uid: String, name: String)]) -> Int? {

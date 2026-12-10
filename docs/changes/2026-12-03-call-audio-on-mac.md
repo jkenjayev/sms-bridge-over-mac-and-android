@@ -29,7 +29,7 @@ Users want to talk on calls from the Mac, with the voice moved from the phone li
 - `mac-app/voice-helper/test.sh` (28 pure-code tests), `cd mac-app/src-tauri && cargo test`.
 - Real device: incoming call, Answer on the Mac banner, hear the caller on the Mac, caller hears you, no echo. "Move to phone" and "Move to Mac" during the call. Hang up from the Mac. Outgoing call from the Mac. "Calls on phone" keeps the voice on the phone. Turn Bluetooth off on the phone: badge goes to "Connecting…", recovers when back.
 
-## Not verified
+## Not verified (updated 2026-12-07: tried on a real phone, voice channel fails, see ADR 0003 Result)
 - Not tried with a real phone call: no Android phone was connected during development (only emulators, which have no Bluetooth). `IOBluetoothHandsFreeDevice` is an old Apple API; it is in the macOS 27 SDK and not deprecated, but its behaviour on current macOS is not proven.
 - Whether macOS exposes the SCO voice as a Core Audio device the helper can find (matched by Bluetooth address in the device UID, then by name). If not, the UI shows "macOS did not create an audio device for it".
 - Signed Developer ID builds: the helper must also be signed with hardened runtime and the audio-input entitlement; `scripts/release-mac.sh` has not been run with a real identity.

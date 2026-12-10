@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- Shared clipboard: short text (up to 100 characters) copied on the Mac goes to the phone's clipboard automatically (switch in the Mac sidebar). On the phone, the "Send clipboard to Mac" Quick Settings tile or Share → "Copy to Mac" sends text to the Mac's clipboard. See `docs/changes/2026-12-10-shared-clipboard.md` and `docs/adr/0004-shared-clipboard.md`.
+- Mac: incoming calls ring with a real tune (macOS "Opening" ringtone, falls back to a short beep) that stops as soon as the call is answered or ends. See `docs/changes/2026-12-07-ring-tune.md`.
 - Mac: call audio on the Mac over Bluetooth hands-free (talk and listen on the Mac, move the voice between Mac and phone). See `docs/changes/2026-12-03-call-audio-on-mac.md`.
 - Intel (x86_64) Mac build and `MAC_TARGET` option in `scripts/release-mac.sh` (see `docs/changes/2026-12-02-intel-mac-build.md`).
 - Mac: FaceTime-style incoming call banner (top right, Answer and Decline) with a repeating ring.
@@ -17,6 +19,10 @@
 - Android app can connect to the Mac over a USB cable (`adb reverse tcp:48484 tcp:48484`), tried after Wi-Fi and before the relay.
 
 ### Fixed
+- Android: Bluetooth notify result compared with the right constant (`BluetoothStatusCodes.SUCCESS`); lint passes again. No behaviour change.
+- Mac call audio: hands-free and voice-channel failures are now shown with the macOS code, and helper state changes are logged (no numbers or names). See `docs/changes/2026-12-07-voice-diagnostics.md`.
+- Mac Bluetooth link: the hint now says why the phone is not connecting (no phone found, paired with a different Mac, different app version, connection failed) and a failed connection is retried within the scan round. See `docs/changes/2026-12-07-ble-link-diagnostics.md`.
+- Mac call audio: the voice is pulled to the Mac automatically after answering, a manual Move to Mac/phone sticks for the call, the microphone is requested during setup, and the Answer button warns when the Mac cannot take the voice. See `docs/changes/2026-12-07-call-audio-reliability.md`.
 - Mac: **Unpair** did nothing because the webview can't show `window.confirm`. It now uses an in-app dialog and shows errors inline.
 
 ### Changed

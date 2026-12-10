@@ -1,5 +1,6 @@
 //! Commands the UI can call. All input is validated here, not in JavaScript.
 
+use crate::clipsync::ClipSync;
 use crate::router;
 use crate::state::{AppState, Status, UiMessage};
 use bridge_core::link::LinkMode;
@@ -8,7 +9,6 @@ use regex::Regex;
 use serde::Serialize;
 use std::sync::{Arc, LazyLock};
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 const MAX_REPLY_CHARS: usize = 1_600; // ten SMS parts
 
@@ -116,13 +116,31 @@ pub fn send_reply(state: AppStateRef<'_>, address: String, body: String) -> Resu
 }
 
 #[tauri::command]
-pub fn copy_otp(app: AppHandle, state: AppStateRef<'_>, message_id: Option<String>) -> Result<(), String> {
+pub fn copy_otp(
+    app: AppHandle,
+    state: AppStateRef<'_>,
+    clip: State<'_, Arc<ClipSync>>,
+    message_id: Option<String>,
+) -> Result<(), String> {
     let code = match message_id {
         Some(id) => state.otp_for(&id),
         None => state.latest_otp(),
     }
     .ok_or("No code found.")?;
-    app.clipboard().write_text(code).map_err(|e| e.to_string())
+    // The code came from the phone: copy it here without sending it back.
+    clip.write(&app, &code)
+}
+
+/// Whether short text copied on this Mac goes to the phone's clipboard.
+#[tauri::command]
+pub fn clipboard_sync(clip: State<'_, Arc<ClipSync>>) -> bool {
+    clip.enabled()
+}
+
+#[tauri::command]
+pub fn set_clipboard_sync(clip: State<'_, Arc<ClipSync>>, on: bool) -> Result<bool, String> {
+    clip.set_enabled(on)?;
+    Ok(clip.enabled())
 }
 
 /// Answer, decline, hang up or dial. The phone does the real work; this only forwards a checked request.

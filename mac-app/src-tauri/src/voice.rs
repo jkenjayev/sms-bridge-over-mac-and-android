@@ -375,6 +375,9 @@ fn handle_line(app: &AppHandle, voice: &Voice, line: &str) {
     if let HelperEvent::Error { message } = &event {
         tracing::info!(message = %clip(message, MAX_ERROR_CHARS), "voice-helper");
     }
+    if let HelperEvent::State { link, sco, call, audio, prefer, .. } = &event {
+        tracing::info!(link = %clip(link, 20), sco, call = %clip(call, 20), audio, prefer = ?prefer, "voice state");
+    }
     let mut changed = false;
     let status = voice.update(|s| changed = apply(s, &event));
     if changed {

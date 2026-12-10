@@ -6,6 +6,7 @@
   <title>SMS Bridge</title>
   <link rel="stylesheet" href="styles.css">
   <script src="links.js" defer></script>
+  <script src="voicenote.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -92,6 +93,15 @@
           </div>
         </div>
         <p id="voice-hint" class="link-hint"></p>
+      </section>
+
+      <section class="clip" aria-labelledby="clip-title">
+        <label class="clip-row">
+          <span id="clip-title" class="voice-title">Share copied text</span>
+          <input id="clip-sync" class="switch" type="checkbox" role="switch">
+        </label>
+        <p class="voice-text">Short text (up to 100 characters) you copy on this Mac goes to the phone's clipboard. To send from the phone, use the SMS Bridge tile in Quick Settings, or Share, then SMS Bridge.</p>
+        <p id="clip-error" class="link-hint problem" hidden></p>
       </section>
 
       <nav id="threads" class="threads" aria-label="Conversations"></nav>
