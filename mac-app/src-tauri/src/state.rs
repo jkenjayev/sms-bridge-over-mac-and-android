@@ -1,11 +1,12 @@
 //! Shared app state. Messages are kept in memory only and vanish when the app quits.
 
 use crate::calls::UiCall;
+use crate::delivery::{Outbox, Pending};
 use crate::store::{self, Pairing};
 use bridge_core::crypto::{self, SessionKey};
 use bridge_core::frame::Frame;
 use bridge_core::link::LinkMode;
-use bridge_core::protocol::Envelope;
+use bridge_core::protocol::{Envelope, Payload};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
@@ -33,6 +34,8 @@ pub struct PendingPairing {
     pub token: [u8; 32],
     pub relay_url: String,
     pub created: Instant,
+    /// The same moment as wall-clock time, so the UI can count down to expiry.
+    pub created_ms: i64,
 }
 
 pub struct Active {
@@ -68,6 +71,25 @@ pub struct Status {
     /// What the selected link is doing or what is missing (for example "adb not found").
     pub hint: Option<String>,
     pub relay_url: Option<String>,
+    /// Where things stand, for loaders and steps in the UI: "unpaired", "waiting_for_scan"
+    /// (code shown, no phone yet), "pairing" (phone reached us, finishing), "connecting"
+    /// (paired, no link) or "connected".
+    pub phase: &'static str,
+    /// When the current link state (a link, or offline) began, as epoch ms. Only when paired.
+    pub since_ms: Option<i64>,
+    /// When the pairing code on screen stops working, as epoch ms.
+    pub pairing_expires_ms: Option<i64>,
+}
+
+/// The phase shown in the UI. Pure so it can be tested.
+pub fn phase_of(paired: bool, code_shown: bool, phone_reached_us: bool, link: &str) -> &'static str {
+    match (paired, code_shown) {
+        (true, _) if link == "offline" => "connecting",
+        (true, _) => "connected",
+        (false, true) if phone_reached_us => "pairing",
+        (false, true) => "waiting_for_scan",
+        (false, false) => "unpaired",
+    }
 }
 
 #[derive(Default)]
@@ -83,6 +105,10 @@ struct Inner {
     relay_phone_seen: Option<Instant>,
     latest_otp: Option<String>,
     call: Option<UiCall>,
+    /// Sent messages the phone has not acknowledged yet (see `delivery.rs`).
+    unacked: Outbox,
+    /// The link last reported in `status()` and since when (epoch ms).
+    shown_link: Option<(&'static str, i64)>,
 }
 
 pub struct AppState {
@@ -226,7 +252,14 @@ impl AppState {
             port: bridge_core::protocol::DEFAULT_LAN_PORT,
             name: mac_name(),
         };
-        inner.pending = Some(PendingPairing { pid, mac_secret, token, relay_url, created: Instant::now() });
+        inner.pending = Some(PendingPairing {
+            pid,
+            mac_secret,
+            token,
+            relay_url,
+            created: Instant::now(),
+            created_ms: bridge_core::protocol::now_ms(),
+        });
         self.retarget(&inner);
         Ok(qr)
     }
@@ -276,15 +309,22 @@ impl AppState {
         inner.call = None;
         inner.links.clear();
         inner.relay_phone_seen = None;
+        inner.unacked.clear();
         self.retarget(&inner);
         Ok(())
     }
 
     // ---- transports ----
 
-    /// Registers an open direct link (Wi-Fi, USB or Bluetooth). A newer connection replaces an older one.
+    /// Registers an open direct link (Wi-Fi, USB or Bluetooth). A newer connection replaces an older
+    /// one (dropping its sender ends the older connection's task). Anything the phone has not
+    /// acknowledged yet goes out again on the new link at once.
     pub fn set_link(&self, transport: Transport, conn_id: u64, tx: mpsc::Sender<Vec<u8>>) {
-        self.lock().links.insert(transport, (conn_id, tx));
+        let mut inner = self.lock();
+        for frame in inner.unacked.all(Instant::now()) {
+            let _ = tx.try_send(frame);
+        }
+        inner.links.insert(transport, (conn_id, tx));
     }
 
     pub fn clear_link(&self, transport: Transport, conn_id: u64) {
@@ -302,10 +342,42 @@ impl AppState {
         }
     }
 
+    /// Notes that the phone was heard from. On the relay that is the only sign the phone is
+    /// there, so a phone coming back over the relay also gets the unacknowledged messages again.
     pub fn note_frame(&self, transport: Transport) {
         if transport == Transport::Relay {
-            self.lock().relay_phone_seen = Some(Instant::now());
+            let mut inner = self.lock();
+            let was_online = relay_phone_online(&inner);
+            let now = Instant::now();
+            inner.relay_phone_seen = Some(now);
+            if !was_online {
+                let frames = inner.unacked.all(now);
+                if let Some(tx) = inner.relay.as_ref() {
+                    for frame in frames {
+                        let _ = tx.try_send(frame);
+                    }
+                }
+            }
         }
+    }
+
+    /// The phone confirmed a message.
+    pub fn ack(&self, id: &str) {
+        self.lock().unacked.ack(id);
+    }
+
+    /// Sends again whatever has waited too long for an acknowledgement.
+    pub fn resend_due(&self, now: Instant) {
+        let mode = self.mode();
+        let mut inner = self.lock();
+        for frame in inner.unacked.due(now) {
+            send_frame(&inner, mode, frame);
+        }
+    }
+
+    /// Takes the messages that were never acknowledged in time.
+    pub fn expire_unacked(&self, now: Instant) -> Vec<Pending> {
+        self.lock().unacked.expire(now)
     }
 
     // ---- crypto ----
@@ -332,26 +404,35 @@ impl AppState {
         true
     }
 
+    /// Encrypts an envelope for the paired phone without sending it, for a link that must
+    /// probe itself (Bluetooth keep-alive). `None` when no phone is paired.
+    pub fn seal(&self, envelope: &Envelope) -> Option<Vec<u8>> {
+        let inner = self.lock();
+        let active = inner.active.as_ref()?;
+        let json = serde_json::to_vec(envelope).ok()?;
+        Some(Frame::Sealed(active.key.seal(&json, &crypto::aad(&active.pairing.pid))).encode())
+    }
+
     /// Encrypts and sends over the selected link, then the other open links, then the relay.
+    /// Messages that need an acknowledgement are also kept and sent again until the phone confirms.
     pub fn send(&self, envelope: &Envelope) -> Result<(), String> {
         let mode = self.mode();
-        let inner = self.lock();
+        let mut inner = self.lock();
         let active = inner.active.as_ref().ok_or("No phone is paired.")?;
         let json = serde_json::to_vec(envelope).map_err(|e| e.to_string())?;
         let frame = Frame::Sealed(active.key.seal(&json, &crypto::aad(&active.pairing.pid))).encode();
-        for transport in preference_order(mode) {
-            let tx = if transport == Transport::Relay {
-                inner.relay.as_ref().filter(|_| relay_phone_online(&inner))
-            } else {
-                inner.links.get(&transport).map(|(_, tx)| tx).filter(|tx| !tx.is_closed())
-            };
-            if let Some(tx) = tx {
-                if tx.try_send(frame.clone()).is_ok() {
-                    return Ok(());
-                }
-            }
+        if !send_frame(&inner, mode, frame.clone()) {
+            return Err("Phone is offline. Check that SMS Bridge is running on it.".into());
         }
-        Err("Phone is offline. Check that SMS Bridge is running on it.".into())
+        if envelope.payload.needs_ack() {
+            let request_id = match &envelope.payload {
+                Payload::SendSms { request_id, .. } => Some(request_id.clone()),
+                _ => None,
+            };
+            let now = Instant::now();
+            inner.unacked.track(Pending { id: envelope.id.clone(), frame, request_id, created: now, last_sent: now });
+        }
+        Ok(())
     }
 
     // ---- messages ----
@@ -401,7 +482,7 @@ impl AppState {
 
     pub fn status(&self) -> Status {
         let mode = self.mode();
-        let inner = self.lock();
+        let mut inner = self.lock();
         let link = preference_order(mode)
             .into_iter()
             .find(|t| {
@@ -412,14 +493,35 @@ impl AppState {
                 }
             })
             .map_or("offline", Transport::as_str);
+        let paired = inner.active.is_some();
+        let pending = inner.pending.as_ref().filter(|p| p.created.elapsed() <= PAIRING_TTL);
+        let code_shown = pending.is_some();
+        let pairing_expires_ms = pending.map(|p| p.created_ms + PAIRING_TTL.as_millis() as i64);
+        let phone_reached_us = inner.links.values().any(|(_, tx)| !tx.is_closed());
+        let link = if paired { link } else { "offline" };
+        let since_ms = if paired {
+            let now = bridge_core::protocol::now_ms();
+            let since = match inner.shown_link {
+                Some((shown, at)) if shown == link => at,
+                _ => now,
+            };
+            inner.shown_link = Some((link, since));
+            Some(since)
+        } else {
+            inner.shown_link = None;
+            None
+        };
         Status {
-            paired: inner.active.is_some(),
-            pairing: inner.pending.as_ref().is_some_and(|p| p.created.elapsed() <= PAIRING_TTL),
+            paired,
+            pairing: code_shown,
             phone_name: inner.active.as_ref().map(|a| a.pairing.phone_name.clone()),
-            link: if inner.active.is_some() { link } else { "offline" },
+            link,
             mode: mode.as_str(),
             hint: inner.hints.get(&mode).cloned(),
             relay_url: inner.active.as_ref().map(|a| a.pairing.relay_url.clone()).filter(|u| !u.is_empty()),
+            phase: phase_of(paired, code_shown, phone_reached_us, link),
+            since_ms,
+            pairing_expires_ms,
         }
     }
 }
@@ -427,6 +529,23 @@ impl AppState {
 /// The relay is never a user choice; treat a stored "relay" as the default.
 fn selectable(mode: LinkMode) -> LinkMode {
     if mode == LinkMode::Relay { LinkMode::default() } else { mode }
+}
+
+/// Hands a sealed frame to the best open link. False if none took it.
+fn send_frame(inner: &Inner, mode: LinkMode, frame: Vec<u8>) -> bool {
+    for transport in preference_order(mode) {
+        let tx = if transport == Transport::Relay {
+            inner.relay.as_ref().filter(|_| relay_phone_online(inner))
+        } else {
+            inner.links.get(&transport).map(|(_, tx)| tx).filter(|tx| !tx.is_closed())
+        };
+        if let Some(tx) = tx {
+            if tx.try_send(frame.clone()).is_ok() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn relay_phone_online(inner: &Inner) -> bool {
@@ -523,6 +642,103 @@ mod tests {
         assert_eq!(state.status().link, "wifi");
         state.clear_link(Transport::Wifi, 5);
         assert_eq!(state.status().link, "offline");
+    }
+
+    fn send_sms() -> Envelope {
+        Envelope::new(Payload::SendSms { request_id: "r1".into(), address: "+998XXXXXXXXX".into(), body: "hi".into() })
+    }
+
+    #[test]
+    fn unacknowledged_sms_goes_out_again_on_the_next_link() {
+        let state = paired_state(LinkMode::Wifi);
+        let mut first = open(&state, Transport::Wifi, 1);
+        let env = send_sms();
+        state.send(&env).unwrap();
+        assert!(first.try_recv().is_ok());
+        // The link dies before the phone confirms; the phone reconnects.
+        state.clear_link(Transport::Wifi, 1);
+        let mut second = open(&state, Transport::Wifi, 2);
+        assert!(second.try_recv().is_ok(), "resent on the new link");
+        // Once acknowledged, it is not sent again.
+        state.ack(&env.id);
+        let mut third = open(&state, Transport::Wifi, 3);
+        assert!(third.try_recv().is_err());
+    }
+
+    #[test]
+    fn pings_are_not_kept_for_resending() {
+        let state = paired_state(LinkMode::Wifi);
+        let _first = open(&state, Transport::Wifi, 1);
+        state.send(&Envelope::new(Payload::Ping)).unwrap();
+        let mut second = open(&state, Transport::Wifi, 2);
+        assert!(second.try_recv().is_err());
+    }
+
+    #[test]
+    fn offline_send_fails_at_once_and_is_not_queued() {
+        let state = paired_state(LinkMode::Wifi);
+        assert!(state.send(&send_sms()).is_err());
+        let mut link = open(&state, Transport::Wifi, 1);
+        assert!(link.try_recv().is_err());
+    }
+
+    #[test]
+    fn unanswered_sms_is_given_up_with_its_request_id() {
+        let state = paired_state(LinkMode::Wifi);
+        let _link = open(&state, Transport::Wifi, 1);
+        state.send(&send_sms()).unwrap();
+        let gone = state.expire_unacked(Instant::now() + crate::delivery::GIVE_UP_AFTER);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].request_id.as_deref(), Some("r1"));
+    }
+
+    #[test]
+    fn seal_needs_a_pairing_and_does_not_queue() {
+        let unpaired = AppState::from_parts(None, LinkMode::Wifi);
+        assert!(unpaired.seal(&Envelope::new(Payload::Ping)).is_none());
+        let state = paired_state(LinkMode::Bluetooth);
+        let frame = state.seal(&Envelope::new(Payload::Ping)).expect("sealed");
+        assert!(matches!(Frame::decode(&frame), Ok(Frame::Sealed(_))));
+        let mut rx = open(&state, Transport::Bluetooth, 1);
+        assert!(rx.try_recv().is_err(), "sealing sends nothing");
+    }
+
+    #[test]
+    fn phases_follow_pairing_and_link() {
+        assert_eq!(phase_of(false, false, false, "offline"), "unpaired");
+        assert_eq!(phase_of(false, true, false, "offline"), "waiting_for_scan");
+        assert_eq!(phase_of(false, true, true, "offline"), "pairing");
+        assert_eq!(phase_of(true, false, false, "offline"), "connecting");
+        assert_eq!(phase_of(true, false, true, "wifi"), "connected");
+    }
+
+    #[test]
+    fn status_reports_phase_and_keeps_since_until_the_link_changes() {
+        let state = paired_state(LinkMode::Wifi);
+        let offline = state.status();
+        assert_eq!(offline.phase, "connecting");
+        let first = offline.since_ms.unwrap();
+        assert_eq!(state.status().since_ms, Some(first), "unchanged while still offline");
+        let _rx = open(&state, Transport::Wifi, 1);
+        let online = state.status();
+        assert_eq!(online.phase, "connected");
+        assert!(online.since_ms.unwrap() >= first);
+        assert_eq!(online.pairing_expires_ms, None);
+    }
+
+    #[test]
+    fn pairing_code_reports_expiry_and_when_the_phone_arrives() {
+        let state = AppState::from_parts(None, LinkMode::Wifi);
+        assert_eq!(state.status().phase, "unpaired");
+        state.begin_pairing(String::new()).unwrap();
+        let waiting = state.status();
+        assert_eq!(waiting.phase, "waiting_for_scan");
+        let expires = waiting.pairing_expires_ms.unwrap();
+        let now = bridge_core::protocol::now_ms();
+        assert!(expires > now && expires <= now + PAIRING_TTL.as_millis() as i64);
+        assert_eq!(waiting.since_ms, None);
+        let _rx = open(&state, Transport::Usb, 1);
+        assert_eq!(state.status().phase, "pairing");
     }
 
     #[test]

@@ -21,12 +21,16 @@ class LanDiscovery(context: Context, private val expectedTag: String) {
     val endpoint: StateFlow<LanEndpoint?> = _endpoint
     private var matchedName: String? = null
     private val resolveExecutor = Executors.newSingleThreadExecutor()
-    private var running = false
+    /** The listener of the discovery in progress. A new one per start: NSD refuses to reuse one. */
+    @Volatile private var discovery: NsdManager.DiscoveryListener? = null
 
-    private val discovery = object : NsdManager.DiscoveryListener {
+    private fun newListener() = object : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(serviceType: String) {}
         override fun onDiscoveryStopped(serviceType: String) {}
-        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { running = false }
+        override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+            // Allow the next start() (on a network change or a failed connect round) to try again.
+            if (discovery === this) discovery = null
+        }
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
         override fun onServiceFound(info: NsdServiceInfo) {
             resolveExecutor.execute { resolve(info) }
@@ -39,17 +43,26 @@ class LanDiscovery(context: Context, private val expectedTag: String) {
         }
     }
 
-    fun start() {
-        if (running) return
-        running = true
-        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
+    @Synchronized fun start() {
+        if (discovery != null) return
+        val listener = newListener()
+        discovery = listener
+        runCatching { nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
+            .onFailure { discovery = null }
     }
 
-    fun stop() {
-        if (!running) return
-        running = false
-        runCatching { nsd.stopServiceDiscovery(discovery) }
+    @Synchronized fun stop() {
+        val listener = discovery ?: return
+        discovery = null
+        runCatching { nsd.stopServiceDiscovery(listener) }
+        matchedName = null
         _endpoint.value = null
+    }
+
+    /** Starts over, for example after the network changed and the old answer may be stale. */
+    fun restart() {
+        stop()
+        start()
     }
 
     /** Resolves one service at a time (older Android allows only one resolve in flight). */

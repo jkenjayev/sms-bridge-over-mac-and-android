@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+- Connection: the phone opens all usable links at once and keeps the best, remembers the Mac's last Wi-Fi address, reacts to Wi-Fi changes at once, retries within 15 s instead of 60 s, and moves to a better link without dropping the current one. The Mac notices a vanished phone after 35 s instead of 90 s. See `docs/changes/2026-12-12-connection-reliability.md` and `docs/adr/0005-link-racing-and-acks.md`.
+
+### Added
+- Connection and pairing progress on both apps: spinners while connecting or pairing, "Next try in 5 s" and **Try now** on the phone, a pairing countdown and "Phone found. Finishing pairing…" on the Mac, and a status dot on the Mac's menu bar icon. See `docs/changes/2026-12-12-connection-progress-ux.md`.
+
+### Fixed
+- Mac no longer keeps a dead Bluetooth link after the phone app restarts: it pings every 10 s and drops a phone that is silent for 35 s, like Wi-Fi and USB.
+- Unpaired Mac now answers "not found", so the phone says at once that the Mac doesn't know it (it waited 3 minutes). With Bluetooth selected, the phone uses the first open link at once and moves to Bluetooth when it connects (it waited 10 s). Only one Bluetooth session at a time on the phone, and the Mac retries instead of reporting "paired with a different Mac" when it briefly sees two. See the follow-up in `docs/changes/2026-12-12-connection-reliability.md`.
+- SMS could be lost when the link dropped right after sending. Incoming SMS, send results and SMS sent from the Mac are now acknowledged and resent until confirmed; an SMS from the Mac that is not confirmed within 2 minutes shows as failed. New message `ack`. Update both apps together.
+
 ### Added
 - Shared clipboard: short text (up to 100 characters) copied on the Mac goes to the phone's clipboard automatically (switch in the Mac sidebar). On the phone, the "Send clipboard to Mac" Quick Settings tile or Share → "Copy to Mac" sends text to the Mac's clipboard. See `docs/changes/2026-12-10-shared-clipboard.md` and `docs/adr/0004-shared-clipboard.md`.
 - Mac: incoming calls ring with a real tune (macOS "Opening" ringtone, falls back to a short beep) that stops as soon as the call is answered or ends. See `docs/changes/2026-12-07-ring-tune.md`.

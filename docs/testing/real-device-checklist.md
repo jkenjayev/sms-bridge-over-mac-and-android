@@ -81,7 +81,7 @@ Use a spare SIM or a test number. Do not paste real guest or staff data anywhere
 
 ## 7. Fallback and switching
 
-- [ ] Both on **Bluetooth**, Bluetooth off on the phone, Wi-Fi on and same network. After the 20-second Bluetooth wait the phone connects over **Wi-Fi** and says so.
+- [ ] Both on **Bluetooth**, Bluetooth off on the phone, Wi-Fi on and same network. The phone connects over **Wi-Fi** within a few seconds and says so.
 - [ ] Both on **USB**, cable unplugged, Wi-Fi on. Connects over Wi-Fi.
 - [ ] Switch the selector on the phone while connected (Wi-Fi to Bluetooth). The current link closes and the new one is used within about 30 seconds.
 - [ ] Switch the selector on the Mac. Status updates, nothing crashes, messages still flow.
@@ -139,6 +139,20 @@ Only when you have a Developer ID (see `docs/changes/2026-12-02-mac-install-sign
 - [ ] Mac app closed or link down: tapping the tile says "Mac not connected".
 - [ ] Logs on both sides never contain the copied text.
 
+## 13. Connection speed and recovery
+
+Time each step with a stopwatch; write down the seconds.
+- [ ] Phone Wi-Fi off, then on again (same network): connected again within about 5 s.
+- [ ] Mac app quit and reopened: the phone reconnects within about 15 s.
+- [ ] Move the Mac to another Wi-Fi network and back (its address changes): the phone finds it again without re-pairing.
+- [ ] Both on **USB** and connected. Unplug the cable: the phone moves to Wi-Fi within about 5 s. Plug it back in: within about 30 s it moves back to USB, and no message is lost in between.
+- [ ] Turn the Mac's Wi-Fi off. Send the phone an SMS from another phone. Turn the Mac's Wi-Fi on: the SMS appears on the Mac, once.
+- [ ] Mac on, phone in flight mode. Reply to a message on the Mac: it shows "Phone is offline". With the link up, reply, then turn on flight mode within a second: the message ends as **sent** (resent after reconnect) or **failed** after 2 minutes, never stuck on "sending" and never sent twice.
+- [ ] Leave both running for an hour with the phone locked: still connected and SMS still arrive.
+- [ ] Phone status never says "Looking for…" for more than a few seconds while the Mac is on the same Wi-Fi.
+- [ ] Unpair on the Mac only (phone stays paired): within a few seconds the phone says the Mac doesn't recognise it and offers **Re-pair**.
+- [ ] Both on **Bluetooth**, USB cable plugged in with the forward set: pairing finishes over USB within about 3 s, then the link moves to Bluetooth within about 20 s, with no "different Mac" hint on the Mac.
+
 ## Logs
 
 - Mac: terminal running `cargo tauri dev` (set `RUST_LOG=debug` for more).
@@ -148,3 +162,13 @@ Only when you have a Developer ID (see `docs/changes/2026-12-02-mac-install-sign
 ## Report
 
 For each failure write: step number, phone model, Android version, macOS version, selected link on each side, what the Mac hint and phone status said, and the one relevant log line.
+
+## 14. Connection progress
+- [ ] Mac: click **Show pairing code**. A spinner says "Waiting for the phone to scan the code…" and the countdown ticks down.
+- [ ] Scan on the phone. The Mac says "Phone found. Finishing pairing…" and the phone shows a spinner with "Pairing with <Mac>…", then both say Connected.
+- [ ] Phone: turn the Mac's Wi-Fi and Bluetooth off (or quit the Mac app). The phone shows "Reconnecting…", then a spinner with "Next try in N s" and **Try now**. Tap it: the attempt starts at once.
+- [ ] Mac sidebar: while the phone is away, a spinning ring and "Connecting to <phone>…"; after a minute an amber "Can't reach <phone> for 1 min". Send is disabled and the message box says it is waiting.
+- [ ] Mac menu bar icon: green dot when connected, amber while connecting, grey when unpaired; the menu's first line matches.
+- [ ] Connected over Bluetooth, force-stop SMS Bridge on the phone and open it again: it is connected again within about 40 s, without re-pairing.
+- [ ] Leave the pairing code open for 10 minutes: the code greys out and **Show a new code** works.
+

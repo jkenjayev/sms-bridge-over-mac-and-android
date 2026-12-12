@@ -34,7 +34,14 @@ pub fn handle_frame(app: &AppHandle, state: &Arc<AppState>, bytes: &[u8], transp
                 return;
             };
             state.note_frame(transport);
-            if !envelope.is_fresh(now_ms()) || !state.first_sighting(&envelope.id) {
+            if !envelope.is_fresh(now_ms()) {
+                return;
+            }
+            // Acknowledge before the duplicate check: a resend means our last ack was lost.
+            if envelope.payload.needs_ack() {
+                let _ = state.send(&Envelope::new(Payload::Ack { ack_id: envelope.id.clone() }));
+            }
+            if !state.first_sighting(&envelope.id) {
                 return;
             }
             handle_envelope(app, state, envelope);
@@ -140,6 +147,7 @@ fn handle_envelope(app: &AppHandle, state: &Arc<AppState>, envelope: Envelope) {
             let clip = app.state::<Arc<crate::clipsync::ClipSync>>();
             crate::clipsync::receive(app, &clip, &text);
         }
+        Payload::Ack { ack_id } => state.ack(&ack_id),
         Payload::Pong | Payload::SendSms { .. } | Payload::CallAction { .. } | Payload::PairOk { .. } => {}
     }
 }
@@ -164,5 +172,7 @@ fn copy_with_expiry(app: &AppHandle, code: String) -> bool {
 }
 
 pub fn emit_status(app: &AppHandle, state: &Arc<AppState>) {
-    let _ = app.emit("status", state.status());
+    let status = state.status();
+    crate::tray::update(app, &status);
+    let _ = app.emit("status", status);
 }
