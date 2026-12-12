@@ -429,8 +429,10 @@ class BridgeService : Service() {
                 }
             }
             val upgrader = launch {
+                var wait = ConnectionPlan.FIRST_UPGRADE_CHECK_MS
                 while (true) {
-                    waitForChange(ConnectionPlan.UPGRADE_CHECK_MS)
+                    waitForChange(wait)
+                    wait = ConnectionPlan.UPGRADE_CHECK_MS
                     val selected = linkMode.value
                     val better = ConnectionPlan.better(attempts(p, selected), open.label, selected)
                     if (better.isEmpty()) continue

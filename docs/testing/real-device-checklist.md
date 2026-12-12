@@ -150,6 +150,8 @@ Time each step with a stopwatch; write down the seconds.
 - [ ] Mac on, phone in flight mode. Reply to a message on the Mac: it shows "Phone is offline". With the link up, reply, then turn on flight mode within a second: the message ends as **sent** (resent after reconnect) or **failed** after 2 minutes, never stuck on "sending" and never sent twice.
 - [ ] Leave both running for an hour with the phone locked: still connected and SMS still arrive.
 - [ ] Phone status never says "Looking for…" for more than a few seconds while the Mac is on the same Wi-Fi.
+- [ ] Unpair on the Mac only (phone stays paired): within a few seconds the phone says the Mac doesn't recognise it and offers **Re-pair**.
+- [ ] Both on **Bluetooth**, USB cable plugged in with the forward set: pairing finishes over USB within about 3 s, then the link moves to Bluetooth within about 20 s, with no "different Mac" hint on the Mac.
 
 ## Logs
 

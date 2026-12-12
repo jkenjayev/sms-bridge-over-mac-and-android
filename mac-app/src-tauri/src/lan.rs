@@ -72,10 +72,17 @@ fn ws_config() -> WebSocketConfig {
         .max_frame_size(Some(MAX_FRAME_LEN))
 }
 
+/// True when `path` is the WebSocket path of the current pairing (or of the code being shown).
+/// With no pairing at all nothing is allowed, and the phone is told "not found" rather than
+/// being hung up on, so it can say at once that the Mac doesn't know it.
+pub(crate) fn path_allowed(path: &str, expected_tag: Option<&str>) -> bool {
+    expected_tag.is_some_and(|tag| path.strip_prefix("/ws/") == Some(tag))
+}
+
 async fn handle_connection(app: AppHandle, state: Arc<AppState>, stream: TcpStream, transport: Transport) {
-    let Some(expected_tag) = state.current_lan_tag() else { return };
+    let expected_tag = state.current_lan_tag();
     let check_path = move |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-        if req.uri().path() == format!("/ws/{expected_tag}") {
+        if path_allowed(req.uri().path(), expected_tag.as_deref()) {
             Ok(resp)
         } else {
             let mut err = ErrorResponse::new(None);
@@ -171,6 +178,16 @@ pub async fn run_mdns(state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_current_tag_is_allowed_and_nothing_without_a_pairing() {
+        assert!(path_allowed("/ws/abc123", Some("abc123")));
+        assert!(!path_allowed("/ws/abc12", Some("abc123")));
+        assert!(!path_allowed("/ws/abc1234", Some("abc123")));
+        assert!(!path_allowed("/abc123", Some("abc123")));
+        assert!(!path_allowed("/ws/abc123", None));
+        assert!(!path_allowed("/ws/", None));
+    }
 
     #[test]
     fn loopback_peer_is_usb_and_network_peer_is_wifi() {

@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.ParcelUuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.Semaphore
@@ -44,6 +45,24 @@ class BleLink(private val context: Context, private val tag: ByteArray) {
         val TAG: UUID = UUID.fromString("5b7d0004-9c1e-4a52-8f3a-6d2b0c0e5a10")
         private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val NOTIFY_TIMEOUT_MS = 3_000L
+
+        /**
+         * The one Bluetooth session allowed at a time. Android keeps a single GATT database per
+         * phone, so two sessions (say, one from before a re-pair and a new one) would both show
+         * our service; the Mac could read the old tag and turn the phone away as "paired with a
+         * different Mac". Opening a session closes any older one first.
+         */
+        // Weak, so a finished session (and the service context it holds) can be collected.
+        private var current: WeakReference<BleLink>? = null
+
+        @Synchronized private fun claim(link: BleLink) {
+            current?.get()?.takeIf { it !== link }?.close()
+            current = WeakReference(link)
+        }
+
+        @Synchronized private fun release(link: BleLink) {
+            if (current?.get() === link) current = null
+        }
 
         fun requiredPermissions(): Array<String> =
             if (Build.VERSION.SDK_INT >= 31) {
@@ -148,6 +167,8 @@ class BleLink(private val context: Context, private val tag: ByteArray) {
         val adapter = manager?.adapter
         if (adapter == null || !adapter.isEnabled || !isSupported(context) || !hasPermission(context)) return false
         val advertiser = adapter.bluetoothLeAdvertiser ?: return false
+        if (closed) return false
+        claim(this)
         val gatt = manager.openGattServer(context, callback) ?: return false
         server = gatt
 
@@ -188,7 +209,10 @@ class BleLink(private val context: Context, private val tag: ByteArray) {
         closed = true
         runCatching { manager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) }
         runCatching { central?.let { server?.cancelConnection(it) } }
+        // Remove the service from the phone's GATT database at once, not whenever close() gets to it.
+        runCatching { server?.clearServices() }
         runCatching { server?.close() }
+        release(this)
         sender?.interrupt()
         gone.complete(Unit)
         ready.complete(false)

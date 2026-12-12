@@ -229,13 +229,24 @@ async fn check_tag(p: &Peripheral, expected: &[u8; 12]) -> Result<(), Failure> {
         return Err(Failure::Connect);
     }
     let tag_uuid = uuid(BLE_TAG_CHAR_UUID);
-    let Some(c) = p.characteristics().into_iter().find(|c| c.uuid == tag_uuid) else {
-        return Err(Failure::NoTag);
-    };
-    match p.read(&c).await {
+    let tags: Vec<_> = p.characteristics().into_iter().filter(|c| c.uuid == tag_uuid).collect();
+    tag_count_ok(tags.len())?;
+    let c = &tags[0];
+    match p.read(c).await {
         Ok(tag) if tags_match(&tag, expected) => Ok(()),
         Ok(_) => Err(Failure::Mismatch),
         Err(_) => Err(Failure::Connect),
+    }
+}
+
+/// Exactly one tag is expected. Two mean the phone is still replacing an older Bluetooth
+/// session (for example right after re-pairing): reading would pick either one, so treat it as
+/// a temporary connection failure and try again shortly instead of calling it a mismatch.
+fn tag_count_ok(count: usize) -> Result<(), Failure> {
+    match count {
+        0 => Err(Failure::NoTag),
+        1 => Ok(()),
+        _ => Err(Failure::Connect),
     }
 }
 
@@ -336,6 +347,13 @@ mod tests {
         }
         assert!(scan_hint(true, Some(Failure::Mismatch)).contains("different Mac"));
         assert!(scan_hint(false, None).contains("Privacy & Security"));
+    }
+
+    #[test]
+    fn duplicate_tags_are_retried_not_rejected() {
+        assert_eq!(tag_count_ok(0), Err(Failure::NoTag));
+        assert_eq!(tag_count_ok(1), Ok(()));
+        assert_eq!(tag_count_ok(2), Err(Failure::Connect));
     }
 
     #[test]

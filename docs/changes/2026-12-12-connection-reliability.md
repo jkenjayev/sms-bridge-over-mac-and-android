@@ -30,6 +30,14 @@
 - New message `ack { ack_id }` and `Payload::needs_ack()` (`crates/bridge-core/src/protocol.rs`, mirrored as `Outbox.needsAck`).
 - `reconnect_delay_ms` in `crates/bridge-core/src/link.rs`, mirrored as `ConnectionPlan.retryDelayMs`. Both are tested against the same values.
 
+## Follow-up after the first device test (same day)
+The first real-device run (Galaxy A23, USB and Bluetooth) worked, but showed three problems, now fixed:
+1. **An unpaired Mac hung up without a word.** With no pairing and no code shown, the Mac closed every connection before answering. The phone could not tell why and said "Looking for…" for 3 minutes. Now the Mac answers **404 not found** (`lan::path_allowed`), which the phone already reads as "this Mac doesn't recognise the phone". The phone says so on the first try.
+2. **Pairing waited 10 s for Bluetooth.** With Bluetooth selected, the phone had USB open but kept waiting for Bluetooth before using it. Now Bluetooth gets no extra wait: the first open link is used at once. The first look for a better link comes 1 s after connecting (`FIRST_UPGRADE_CHECK_MS`), so Bluetooth still takes over within seconds, without a gap.
+3. **"Paired with a different Mac" over Bluetooth, twice.** Right after the re-pair, the Mac read an old tag over Bluetooth. Android keeps one GATT database per phone, so a Bluetooth session from before the re-pair could briefly sit next to the new one. Two changes:
+   - The phone now allows one Bluetooth session at a time: opening a new one closes the old one. Closing removes the service from the GATT database at once (`clearServices`).
+   - If the Mac still sees two tags, it retries shortly instead of turning the phone away for the whole scan round (`ble::tag_count_ok`).
+
 ## Why
 The user reported: "The connection is not good, the long waits, fails."
 

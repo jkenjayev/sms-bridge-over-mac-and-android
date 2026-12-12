@@ -34,13 +34,14 @@ object ConnectionPlan {
 
     /** After a less preferred link opens, how long to wait for the selected one to open too. */
     const val SELECTED_GRACE_MS = 2_500L
-    /** Bluetooth needs the Mac to scan and connect, which takes several seconds. */
-    const val BLUETOOTH_GRACE_MS = 10_000L
     /** How long to wait for any other more preferred link. */
     const val OTHER_GRACE_MS = 300L
 
     /** While on a link that is not the best one, how often to look for a better one. */
     const val UPGRADE_CHECK_MS = 30_000L
+    /** The first look for a better link comes soon after connecting, so a slow selected link
+     *  (Bluetooth) takes over within seconds rather than after a full [UPGRADE_CHECK_MS]. */
+    const val FIRST_UPGRADE_CHECK_MS = 1_000L
     /** A session shorter than this counts as a failure, so a flapping link backs off. */
     const val STABLE_SESSION_MS = 10_000L
 
@@ -95,9 +96,13 @@ object ConnectionPlan {
         return direct + relay
     }
 
-    /** How long to keep waiting for [attempt] once a less preferred link has already opened. */
+    /**
+     * How long to keep waiting for [attempt] once a less preferred link has already opened.
+     * Bluetooth is not waited for: it needs the Mac to scan and connect, which takes seconds, so
+     * the open link is used at once and Bluetooth takes over later without a gap (see `serve`).
+     */
     fun graceMs(attempt: Attempt, selected: LinkMode): Long = when {
-        attempt.label == BLUETOOTH -> BLUETOOTH_GRACE_MS
+        attempt.label == BLUETOOTH -> OTHER_GRACE_MS
         attempt.label == selected.label -> SELECTED_GRACE_MS
         else -> OTHER_GRACE_MS
     }

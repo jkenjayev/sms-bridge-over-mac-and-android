@@ -78,12 +78,14 @@ class ConnectionPlanTest {
         assertEquals(ConnectionPlan.RELAY_TIMEOUT_MS, attempts[2].timeoutMs)
     }
 
-    @Test fun selectedLinkGetsTheLongerGrace() {
+    @Test fun selectedLinkGetsTheLongerGraceButBluetoothIsNotWaitedFor() {
         val attempts = plan(LinkMode.USB, lanHost = "10.0.0.2")
         assertEquals(ConnectionPlan.SELECTED_GRACE_MS, ConnectionPlan.graceMs(attempts[0], LinkMode.USB))
         assertEquals(ConnectionPlan.OTHER_GRACE_MS, ConnectionPlan.graceMs(attempts[1], LinkMode.USB))
+        // Bluetooth takes seconds; the open link is used at once and Bluetooth takes over later.
         val ble = plan(LinkMode.BLUETOOTH)[0]
-        assertEquals(ConnectionPlan.BLUETOOTH_GRACE_MS, ConnectionPlan.graceMs(ble, LinkMode.BLUETOOTH))
+        assertEquals(ConnectionPlan.OTHER_GRACE_MS, ConnectionPlan.graceMs(ble, LinkMode.BLUETOOTH))
+        assertTrue(ConnectionPlan.FIRST_UPGRADE_CHECK_MS < ConnectionPlan.UPGRADE_CHECK_MS)
     }
 
     @Test fun upgradesOnlyToBetterKindsOfLink() {
