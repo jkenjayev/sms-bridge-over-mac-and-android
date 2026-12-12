@@ -61,8 +61,20 @@ pub enum Payload {
     ClipboardText { text: String },
     /// Mac -> phone: pairing accepted.
     PairOk { mac_name: String },
+    /// Either way: the envelope with id `ack_id` arrived and was handled (or was a duplicate).
+    /// Sent only for messages that must not be lost (see [`Payload::needs_ack`]); the sender
+    /// keeps such a message and sends it again on the next connection until it is acknowledged.
+    Ack { ack_id: String },
     Ping,
     Pong,
+}
+
+impl Payload {
+    /// Messages that must survive a dropped connection. Everything else is either stale within
+    /// seconds (call state, pings) or answered at once in the UI (clipboard), so it is sent once.
+    pub fn needs_ack(&self) -> bool {
+        matches!(self, Payload::SmsReceived { .. } | Payload::SendResult { .. } | Payload::SendSms { .. })
+    }
 }
 
 /// Where a call is in its life.
@@ -191,6 +203,23 @@ mod tests {
         assert_eq!(json["action"], "dial");
         assert!(serde_json::from_str::<Envelope>(r#"{"id":"x","ts":5,"type":"call_action","action":"explode"}"#).is_err());
         assert!(CallPhase::Active.is_live() && !CallPhase::Missed.is_live());
+    }
+
+    #[test]
+    fn ack_wire_format_and_which_messages_need_one() {
+        let ack: Envelope = serde_json::from_str(r#"{"id":"x","ts":5,"type":"ack","ack_id":"m1"}"#).unwrap();
+        assert_eq!(ack.payload, Payload::Ack { ack_id: "m1".into() });
+        let json = serde_json::to_value(Envelope::new(Payload::Ack { ack_id: "m2".into() })).unwrap();
+        assert_eq!(json["type"], "ack");
+        assert_eq!(json["ack_id"], "m2");
+
+        let sms = Payload::SmsReceived { address: "a".into(), contact_name: None, body: "b".into(), received_at: 1 };
+        assert!(sms.needs_ack());
+        assert!(Payload::SendSms { request_id: "r".into(), address: "a".into(), body: "b".into() }.needs_ack());
+        assert!(Payload::SendResult { request_id: "r".into(), ok: true, error: None }.needs_ack());
+        for p in [Payload::Ping, Payload::Pong, Payload::Ack { ack_id: "m".into() }, Payload::ClipboardText { text: "t".into() }] {
+            assert!(!p.needs_ack(), "{p:?}");
+        }
     }
 
     #[test]

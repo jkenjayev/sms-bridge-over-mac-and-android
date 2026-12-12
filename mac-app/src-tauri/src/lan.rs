@@ -22,8 +22,10 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 
 const MAX_LAN_CONNECTIONS: usize = 4;
-const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
-const PING_INTERVAL: Duration = Duration::from_secs(25);
+/// A link with no frame for this long is dead (Wi-Fi dropped, phone asleep without a socket).
+/// The phone pings every 15 s and we ping every 10 s, so a live link is never this quiet.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(35);
+const PING_INTERVAL: Duration = Duration::from_secs(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);

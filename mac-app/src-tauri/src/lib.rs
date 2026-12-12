@@ -14,6 +14,7 @@ mod callwindow;
 mod calls;
 mod clipsync;
 mod commands;
+mod delivery;
 mod lan;
 mod links;
 mod prefs;
@@ -56,6 +57,7 @@ pub fn run() {
             tauri::async_runtime::spawn(ble::run(handle.clone(), state.clone()));
             tauri::async_runtime::spawn(voice::run(handle.clone(), voice.clone()));
             tauri::async_runtime::spawn(clipsync::run(handle.clone(), state.clone(), clip.clone()));
+            tauri::async_runtime::spawn(delivery::run(handle.clone(), state.clone()));
             tauri::async_runtime::spawn(relay::run_client(handle, state.clone()));
             Ok(())
         })

@@ -58,6 +58,9 @@ object Envelopes {
     fun clipboardText(text: String): String =
         base("clipboard_text").put("text", text).toString()
 
+    /** Confirms that the message with id [ackId] arrived (see [Outbox]). */
+    fun ack(ackId: String): String = base("ack").put("ack_id", ackId).toString()
+
     fun ping(): String = base("ping").toString()
     fun pong(): String = base("pong").toString()
 }

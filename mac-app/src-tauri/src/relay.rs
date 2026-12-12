@@ -3,6 +3,7 @@
 use crate::router;
 use crate::state::{AppState, Transport};
 use bridge_core::frame::MAX_FRAME_LEN;
+use bridge_core::link::reconnect_delay_ms;
 use futures_util::{SinkExt, StreamExt};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,11 +14,17 @@ use tokio_tungstenite::tungstenite::Message;
 
 const PING_INTERVAL: Duration = Duration::from_secs(25);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_BACKOFF: Duration = Duration::from_secs(60);
+
+/// Backoff with random jitter, so the Mac and phone don't retry in lockstep.
+fn retry_delay(failures: u32) -> Duration {
+    let [a, b] = bridge_core::crypto::random_bytes::<2>();
+    let jitter = u16::from_le_bytes([a, b]) % 1001;
+    Duration::from_millis(reconnect_delay_ms(failures, jitter))
+}
 
 pub async fn run_client(app: AppHandle, state: Arc<AppState>) {
     let mut targets = state.subscribe_target();
-    let mut backoff = Duration::from_secs(1);
+    let mut failures: u32 = 0;
     loop {
         let target = targets.borrow_and_update().clone();
         let Some(target) = target.filter(|t| !t.relay_url.is_empty()) else {
@@ -37,7 +44,7 @@ pub async fn run_client(app: AppHandle, state: Arc<AppState>) {
         .await;
         match connected {
             Ok(Ok((ws, _))) => {
-                backoff = Duration::from_secs(1);
+                failures = 0;
                 tracing::info!("connected to relay");
                 let (tx, mut rx) = mpsc::channel::<Vec<u8>>(64);
                 state.set_relay(Some(tx));
@@ -66,9 +73,9 @@ pub async fn run_client(app: AppHandle, state: Arc<AppState>) {
             Err(_) => tracing::warn!("relay connection timed out"),
         }
         tokio::select! {
-            _ = tokio::time::sleep(backoff) => {}
+            _ = tokio::time::sleep(retry_delay(failures)) => {}
             changed = targets.changed() => if changed.is_err() { return },
         }
-        backoff = (backoff * 2).min(MAX_BACKOFF);
+        failures = failures.saturating_add(1);
     }
 }

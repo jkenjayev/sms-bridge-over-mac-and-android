@@ -41,6 +41,20 @@ impl Default for LinkMode {
     }
 }
 
+/// Shortest wait before reconnecting after a failed attempt.
+pub const RECONNECT_MIN_MS: u64 = 1_000;
+/// Longest wait. Kept short so the link comes back quickly once the network does;
+/// network-change events wake both apps sooner anyway.
+pub const RECONNECT_MAX_MS: u64 = 15_000;
+
+/// How long to wait after `failures` failed attempts in a row (0 = first failure).
+/// Doubles from [`RECONNECT_MIN_MS`] up to [`RECONNECT_MAX_MS`], plus up to 25% jitter
+/// (`jitter_permille` in 0..=1000) so retries don't fall into lockstep. Mirrored on Android.
+pub fn reconnect_delay_ms(failures: u32, jitter_permille: u16) -> u64 {
+    let base = RECONNECT_MIN_MS.saturating_mul(1u64 << failures.min(16)).min(RECONNECT_MAX_MS);
+    base + base * u64::from(jitter_permille.min(1000)) / 4000
+}
+
 /// GATT service the phone advertises (phone = peripheral, Mac = central).
 pub const BLE_SERVICE_UUID: &str = "5b7d0001-9c1e-4a52-8f3a-6d2b0c0e5a10";
 /// Mac writes frames here (write with response).
@@ -155,6 +169,18 @@ mod tests {
         }
         assert_eq!(LinkMode::parse("carrier-pigeon"), None);
         assert_eq!(LinkMode::default(), LinkMode::Wifi);
+    }
+
+    #[test]
+    fn reconnect_delay_doubles_caps_and_jitters() {
+        assert_eq!(reconnect_delay_ms(0, 0), 1_000);
+        assert_eq!(reconnect_delay_ms(1, 0), 2_000);
+        assert_eq!(reconnect_delay_ms(3, 0), 8_000);
+        assert_eq!(reconnect_delay_ms(4, 0), RECONNECT_MAX_MS);
+        assert_eq!(reconnect_delay_ms(u32::MAX, 0), RECONNECT_MAX_MS);
+        assert_eq!(reconnect_delay_ms(0, 1000), 1_250);
+        assert_eq!(reconnect_delay_ms(9, 1000), RECONNECT_MAX_MS + RECONNECT_MAX_MS / 4);
+        assert_eq!(reconnect_delay_ms(0, 60_000), 1_250, "jitter is clamped");
     }
 
     #[test]

@@ -1,11 +1,12 @@
 //! Shared app state. Messages are kept in memory only and vanish when the app quits.
 
 use crate::calls::UiCall;
+use crate::delivery::{Outbox, Pending};
 use crate::store::{self, Pairing};
 use bridge_core::crypto::{self, SessionKey};
 use bridge_core::frame::Frame;
 use bridge_core::link::LinkMode;
-use bridge_core::protocol::Envelope;
+use bridge_core::protocol::{Envelope, Payload};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
@@ -83,6 +84,8 @@ struct Inner {
     relay_phone_seen: Option<Instant>,
     latest_otp: Option<String>,
     call: Option<UiCall>,
+    /// Sent messages the phone has not acknowledged yet (see `delivery.rs`).
+    unacked: Outbox,
 }
 
 pub struct AppState {
@@ -276,15 +279,22 @@ impl AppState {
         inner.call = None;
         inner.links.clear();
         inner.relay_phone_seen = None;
+        inner.unacked.clear();
         self.retarget(&inner);
         Ok(())
     }
 
     // ---- transports ----
 
-    /// Registers an open direct link (Wi-Fi, USB or Bluetooth). A newer connection replaces an older one.
+    /// Registers an open direct link (Wi-Fi, USB or Bluetooth). A newer connection replaces an older
+    /// one (dropping its sender ends the older connection's task). Anything the phone has not
+    /// acknowledged yet goes out again on the new link at once.
     pub fn set_link(&self, transport: Transport, conn_id: u64, tx: mpsc::Sender<Vec<u8>>) {
-        self.lock().links.insert(transport, (conn_id, tx));
+        let mut inner = self.lock();
+        for frame in inner.unacked.all(Instant::now()) {
+            let _ = tx.try_send(frame);
+        }
+        inner.links.insert(transport, (conn_id, tx));
     }
 
     pub fn clear_link(&self, transport: Transport, conn_id: u64) {
@@ -302,10 +312,42 @@ impl AppState {
         }
     }
 
+    /// Notes that the phone was heard from. On the relay that is the only sign the phone is
+    /// there, so a phone coming back over the relay also gets the unacknowledged messages again.
     pub fn note_frame(&self, transport: Transport) {
         if transport == Transport::Relay {
-            self.lock().relay_phone_seen = Some(Instant::now());
+            let mut inner = self.lock();
+            let was_online = relay_phone_online(&inner);
+            let now = Instant::now();
+            inner.relay_phone_seen = Some(now);
+            if !was_online {
+                let frames = inner.unacked.all(now);
+                if let Some(tx) = inner.relay.as_ref() {
+                    for frame in frames {
+                        let _ = tx.try_send(frame);
+                    }
+                }
+            }
         }
+    }
+
+    /// The phone confirmed a message.
+    pub fn ack(&self, id: &str) {
+        self.lock().unacked.ack(id);
+    }
+
+    /// Sends again whatever has waited too long for an acknowledgement.
+    pub fn resend_due(&self, now: Instant) {
+        let mode = self.mode();
+        let mut inner = self.lock();
+        for frame in inner.unacked.due(now) {
+            send_frame(&inner, mode, frame);
+        }
+    }
+
+    /// Takes the messages that were never acknowledged in time.
+    pub fn expire_unacked(&self, now: Instant) -> Vec<Pending> {
+        self.lock().unacked.expire(now)
     }
 
     // ---- crypto ----
@@ -333,25 +375,25 @@ impl AppState {
     }
 
     /// Encrypts and sends over the selected link, then the other open links, then the relay.
+    /// Messages that need an acknowledgement are also kept and sent again until the phone confirms.
     pub fn send(&self, envelope: &Envelope) -> Result<(), String> {
         let mode = self.mode();
-        let inner = self.lock();
+        let mut inner = self.lock();
         let active = inner.active.as_ref().ok_or("No phone is paired.")?;
         let json = serde_json::to_vec(envelope).map_err(|e| e.to_string())?;
         let frame = Frame::Sealed(active.key.seal(&json, &crypto::aad(&active.pairing.pid))).encode();
-        for transport in preference_order(mode) {
-            let tx = if transport == Transport::Relay {
-                inner.relay.as_ref().filter(|_| relay_phone_online(&inner))
-            } else {
-                inner.links.get(&transport).map(|(_, tx)| tx).filter(|tx| !tx.is_closed())
-            };
-            if let Some(tx) = tx {
-                if tx.try_send(frame.clone()).is_ok() {
-                    return Ok(());
-                }
-            }
+        if !send_frame(&inner, mode, frame.clone()) {
+            return Err("Phone is offline. Check that SMS Bridge is running on it.".into());
         }
-        Err("Phone is offline. Check that SMS Bridge is running on it.".into())
+        if envelope.payload.needs_ack() {
+            let request_id = match &envelope.payload {
+                Payload::SendSms { request_id, .. } => Some(request_id.clone()),
+                _ => None,
+            };
+            let now = Instant::now();
+            inner.unacked.track(Pending { id: envelope.id.clone(), frame, request_id, created: now, last_sent: now });
+        }
+        Ok(())
     }
 
     // ---- messages ----
@@ -427,6 +469,23 @@ impl AppState {
 /// The relay is never a user choice; treat a stored "relay" as the default.
 fn selectable(mode: LinkMode) -> LinkMode {
     if mode == LinkMode::Relay { LinkMode::default() } else { mode }
+}
+
+/// Hands a sealed frame to the best open link. False if none took it.
+fn send_frame(inner: &Inner, mode: LinkMode, frame: Vec<u8>) -> bool {
+    for transport in preference_order(mode) {
+        let tx = if transport == Transport::Relay {
+            inner.relay.as_ref().filter(|_| relay_phone_online(inner))
+        } else {
+            inner.links.get(&transport).map(|(_, tx)| tx).filter(|tx| !tx.is_closed())
+        };
+        if let Some(tx) = tx {
+            if tx.try_send(frame.clone()).is_ok() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn relay_phone_online(inner: &Inner) -> bool {
@@ -523,6 +582,54 @@ mod tests {
         assert_eq!(state.status().link, "wifi");
         state.clear_link(Transport::Wifi, 5);
         assert_eq!(state.status().link, "offline");
+    }
+
+    fn send_sms() -> Envelope {
+        Envelope::new(Payload::SendSms { request_id: "r1".into(), address: "+998XXXXXXXXX".into(), body: "hi".into() })
+    }
+
+    #[test]
+    fn unacknowledged_sms_goes_out_again_on_the_next_link() {
+        let state = paired_state(LinkMode::Wifi);
+        let mut first = open(&state, Transport::Wifi, 1);
+        let env = send_sms();
+        state.send(&env).unwrap();
+        assert!(first.try_recv().is_ok());
+        // The link dies before the phone confirms; the phone reconnects.
+        state.clear_link(Transport::Wifi, 1);
+        let mut second = open(&state, Transport::Wifi, 2);
+        assert!(second.try_recv().is_ok(), "resent on the new link");
+        // Once acknowledged, it is not sent again.
+        state.ack(&env.id);
+        let mut third = open(&state, Transport::Wifi, 3);
+        assert!(third.try_recv().is_err());
+    }
+
+    #[test]
+    fn pings_are_not_kept_for_resending() {
+        let state = paired_state(LinkMode::Wifi);
+        let _first = open(&state, Transport::Wifi, 1);
+        state.send(&Envelope::new(Payload::Ping)).unwrap();
+        let mut second = open(&state, Transport::Wifi, 2);
+        assert!(second.try_recv().is_err());
+    }
+
+    #[test]
+    fn offline_send_fails_at_once_and_is_not_queued() {
+        let state = paired_state(LinkMode::Wifi);
+        assert!(state.send(&send_sms()).is_err());
+        let mut link = open(&state, Transport::Wifi, 1);
+        assert!(link.try_recv().is_err());
+    }
+
+    #[test]
+    fn unanswered_sms_is_given_up_with_its_request_id() {
+        let state = paired_state(LinkMode::Wifi);
+        let _link = open(&state, Transport::Wifi, 1);
+        state.send(&send_sms()).unwrap();
+        let gone = state.expire_unacked(Instant::now() + crate::delivery::GIVE_UP_AFTER);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].request_id.as_deref(), Some("r1"));
     }
 
     #[test]
