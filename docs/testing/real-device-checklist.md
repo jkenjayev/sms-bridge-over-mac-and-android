@@ -162,3 +162,12 @@ Time each step with a stopwatch; write down the seconds.
 ## Report
 
 For each failure write: step number, phone model, Android version, macOS version, selected link on each side, what the Mac hint and phone status said, and the one relevant log line.
+
+## 14. Connection progress
+- [ ] Mac: click **Show pairing code**. A spinner says "Waiting for the phone to scan the code…" and the countdown ticks down.
+- [ ] Scan on the phone. The Mac says "Phone found. Finishing pairing…" and the phone shows a spinner with "Pairing with <Mac>…", then both say Connected.
+- [ ] Phone: turn the Mac's Wi-Fi and Bluetooth off (or quit the Mac app). The phone shows "Reconnecting…", then a spinner with "Next try in N s" and **Try now**. Tap it: the attempt starts at once.
+- [ ] Mac sidebar: while the phone is away, a spinning ring and "Connecting to <phone>…"; after a minute an amber "Can't reach <phone> for 1 min". Send is disabled and the message box says it is waiting.
+- [ ] Mac menu bar icon: green dot when connected, amber while connecting, grey when unpaired; the menu's first line matches.
+- [ ] Leave the pairing code open for 10 minutes: the code greys out and **Show a new code** works.
+

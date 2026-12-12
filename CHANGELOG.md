@@ -5,6 +5,9 @@
 ### Changed
 - Connection: the phone opens all usable links at once and keeps the best, remembers the Mac's last Wi-Fi address, reacts to Wi-Fi changes at once, retries within 15 s instead of 60 s, and moves to a better link without dropping the current one. The Mac notices a vanished phone after 35 s instead of 90 s. See `docs/changes/2026-12-12-connection-reliability.md` and `docs/adr/0005-link-racing-and-acks.md`.
 
+### Added
+- Connection and pairing progress on both apps: spinners while connecting or pairing, "Next try in 5 s" and **Try now** on the phone, a pairing countdown and "Phone found. Finishing pairing…" on the Mac, and a status dot on the Mac's menu bar icon. See `docs/changes/2026-12-12-connection-progress-ux.md`.
+
 ### Fixed
 - Unpaired Mac now answers "not found", so the phone says at once that the Mac doesn't know it (it waited 3 minutes). With Bluetooth selected, the phone uses the first open link at once and moves to Bluetooth when it connects (it waited 10 s). Only one Bluetooth session at a time on the phone, and the Mac retries instead of reporting "paired with a different Mac" when it briefly sees two. See the follow-up in `docs/changes/2026-12-12-connection-reliability.md`.
 - SMS could be lost when the link dropped right after sending. Incoming SMS, send results and SMS sent from the Mac are now acknowledged and resent until confirmed; an SMS from the Mac that is not confirmed within 2 minutes shows as failed. New message `ack`. Update both apps together.

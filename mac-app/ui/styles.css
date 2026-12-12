@@ -266,3 +266,30 @@ input, textarea {
 button.soft { background: var(--sidebar); }
 button.danger { background: var(--danger); color: #fff; border-color: transparent; }
 button.danger:hover:not(:disabled) { filter: brightness(1.08); border-color: transparent; }
+
+/* Connection and pairing progress. */
+.spinner {
+  display: inline-block; width: 16px; height: 16px; flex: none; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent);
+}
+.spinner[hidden] { display: none; }
+.pair-progress { display: flex; align-items: center; gap: 10px; margin: 18px 0 4px; font-weight: 600; }
+.pair-actions { display: flex; gap: 8px; margin-top: 12px; }
+.qr.expired { opacity: .25; filter: grayscale(1); }
+.link-detail { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.link-detail:empty { display: none; }
+.link-detail.problem { color: var(--warn); }
+.dot[data-tone="busy"] {
+  width: 12px; height: 12px; background: transparent; box-shadow: none;
+  border: 2px solid color-mix(in srgb, var(--warn) 30%, transparent); border-top-color: var(--warn);
+}
+.dot[data-tone="warn"] { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
+button.loading { position: relative; cursor: progress; }
+button.loading::before {
+  content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent; opacity: .8;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner, .dot[data-tone="busy"], button.loading::before { animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+}

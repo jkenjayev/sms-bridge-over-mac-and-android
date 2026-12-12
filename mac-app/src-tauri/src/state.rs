@@ -34,6 +34,8 @@ pub struct PendingPairing {
     pub token: [u8; 32],
     pub relay_url: String,
     pub created: Instant,
+    /// The same moment as wall-clock time, so the UI can count down to expiry.
+    pub created_ms: i64,
 }
 
 pub struct Active {
@@ -69,6 +71,25 @@ pub struct Status {
     /// What the selected link is doing or what is missing (for example "adb not found").
     pub hint: Option<String>,
     pub relay_url: Option<String>,
+    /// Where things stand, for loaders and steps in the UI: "unpaired", "waiting_for_scan"
+    /// (code shown, no phone yet), "pairing" (phone reached us, finishing), "connecting"
+    /// (paired, no link) or "connected".
+    pub phase: &'static str,
+    /// When the current link state (a link, or offline) began, as epoch ms. Only when paired.
+    pub since_ms: Option<i64>,
+    /// When the pairing code on screen stops working, as epoch ms.
+    pub pairing_expires_ms: Option<i64>,
+}
+
+/// The phase shown in the UI. Pure so it can be tested.
+pub fn phase_of(paired: bool, code_shown: bool, phone_reached_us: bool, link: &str) -> &'static str {
+    match (paired, code_shown) {
+        (true, _) if link == "offline" => "connecting",
+        (true, _) => "connected",
+        (false, true) if phone_reached_us => "pairing",
+        (false, true) => "waiting_for_scan",
+        (false, false) => "unpaired",
+    }
 }
 
 #[derive(Default)]
@@ -86,6 +107,8 @@ struct Inner {
     call: Option<UiCall>,
     /// Sent messages the phone has not acknowledged yet (see `delivery.rs`).
     unacked: Outbox,
+    /// The link last reported in `status()` and since when (epoch ms).
+    shown_link: Option<(&'static str, i64)>,
 }
 
 pub struct AppState {
@@ -229,7 +252,14 @@ impl AppState {
             port: bridge_core::protocol::DEFAULT_LAN_PORT,
             name: mac_name(),
         };
-        inner.pending = Some(PendingPairing { pid, mac_secret, token, relay_url, created: Instant::now() });
+        inner.pending = Some(PendingPairing {
+            pid,
+            mac_secret,
+            token,
+            relay_url,
+            created: Instant::now(),
+            created_ms: bridge_core::protocol::now_ms(),
+        });
         self.retarget(&inner);
         Ok(qr)
     }
@@ -443,7 +473,7 @@ impl AppState {
 
     pub fn status(&self) -> Status {
         let mode = self.mode();
-        let inner = self.lock();
+        let mut inner = self.lock();
         let link = preference_order(mode)
             .into_iter()
             .find(|t| {
@@ -454,14 +484,35 @@ impl AppState {
                 }
             })
             .map_or("offline", Transport::as_str);
+        let paired = inner.active.is_some();
+        let pending = inner.pending.as_ref().filter(|p| p.created.elapsed() <= PAIRING_TTL);
+        let code_shown = pending.is_some();
+        let pairing_expires_ms = pending.map(|p| p.created_ms + PAIRING_TTL.as_millis() as i64);
+        let phone_reached_us = inner.links.values().any(|(_, tx)| !tx.is_closed());
+        let link = if paired { link } else { "offline" };
+        let since_ms = if paired {
+            let now = bridge_core::protocol::now_ms();
+            let since = match inner.shown_link {
+                Some((shown, at)) if shown == link => at,
+                _ => now,
+            };
+            inner.shown_link = Some((link, since));
+            Some(since)
+        } else {
+            inner.shown_link = None;
+            None
+        };
         Status {
-            paired: inner.active.is_some(),
-            pairing: inner.pending.as_ref().is_some_and(|p| p.created.elapsed() <= PAIRING_TTL),
+            paired,
+            pairing: code_shown,
             phone_name: inner.active.as_ref().map(|a| a.pairing.phone_name.clone()),
-            link: if inner.active.is_some() { link } else { "offline" },
+            link,
             mode: mode.as_str(),
             hint: inner.hints.get(&mode).cloned(),
             relay_url: inner.active.as_ref().map(|a| a.pairing.relay_url.clone()).filter(|u| !u.is_empty()),
+            phase: phase_of(paired, code_shown, phone_reached_us, link),
+            since_ms,
+            pairing_expires_ms,
         }
     }
 }
@@ -630,6 +681,44 @@ mod tests {
         let gone = state.expire_unacked(Instant::now() + crate::delivery::GIVE_UP_AFTER);
         assert_eq!(gone.len(), 1);
         assert_eq!(gone[0].request_id.as_deref(), Some("r1"));
+    }
+
+    #[test]
+    fn phases_follow_pairing_and_link() {
+        assert_eq!(phase_of(false, false, false, "offline"), "unpaired");
+        assert_eq!(phase_of(false, true, false, "offline"), "waiting_for_scan");
+        assert_eq!(phase_of(false, true, true, "offline"), "pairing");
+        assert_eq!(phase_of(true, false, false, "offline"), "connecting");
+        assert_eq!(phase_of(true, false, true, "wifi"), "connected");
+    }
+
+    #[test]
+    fn status_reports_phase_and_keeps_since_until_the_link_changes() {
+        let state = paired_state(LinkMode::Wifi);
+        let offline = state.status();
+        assert_eq!(offline.phase, "connecting");
+        let first = offline.since_ms.unwrap();
+        assert_eq!(state.status().since_ms, Some(first), "unchanged while still offline");
+        let _rx = open(&state, Transport::Wifi, 1);
+        let online = state.status();
+        assert_eq!(online.phase, "connected");
+        assert!(online.since_ms.unwrap() >= first);
+        assert_eq!(online.pairing_expires_ms, None);
+    }
+
+    #[test]
+    fn pairing_code_reports_expiry_and_when_the_phone_arrives() {
+        let state = AppState::from_parts(None, LinkMode::Wifi);
+        assert_eq!(state.status().phase, "unpaired");
+        state.begin_pairing(String::new()).unwrap();
+        let waiting = state.status();
+        assert_eq!(waiting.phase, "waiting_for_scan");
+        let expires = waiting.pairing_expires_ms.unwrap();
+        let now = bridge_core::protocol::now_ms();
+        assert!(expires > now && expires <= now + PAIRING_TTL.as_millis() as i64);
+        assert_eq!(waiting.since_ms, None);
+        let _rx = open(&state, Transport::Usb, 1);
+        assert_eq!(state.status().phase, "pairing");
     }
 
     #[test]

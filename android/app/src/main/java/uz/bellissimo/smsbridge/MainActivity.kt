@@ -14,14 +14,18 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** One screen: connection status, link choice (Wi-Fi, USB, Bluetooth), pairing and permissions. */
@@ -29,6 +33,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: SecureStore
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
+    private lateinit var statusSpinner: ProgressBar
+    private lateinit var statusDetail: TextView
+    private lateinit var retryButton: TextView
     private lateinit var linkHint: TextView
     private lateinit var permissionText: TextView
     private lateinit var pairButton: Button
@@ -124,14 +131,30 @@ class MainActivity : ComponentActivity() {
         root.addView(label("SMS Bridge", 26f, ink, bold = true))
         root.addView(label("Your texts and verification codes, on your Mac.", 14f, muted).apply { setPadding(0, dp(2), 0, dp(16)) })
 
-        // Status card
-        statusDot = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(10); topMargin = dp(6) } }
+        // Status card: a dot when settled, a spinner while connecting or pairing.
+        statusDot = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(12); topMargin = dp(6) } }
+        statusSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(warn)
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(10); topMargin = dp(2) }
+            visibility = View.GONE
+        }
         statusText = label("", 16f, ink, bold = true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         val statusRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(statusDot); addView(statusText)
+            addView(statusDot); addView(statusSpinner); addView(statusText)
         }
-        root.addView(card(statusRow))
+        statusDetail = label("", 13f, muted).apply { setPadding(dp(28), dp(4), 0, 0) }
+        retryButton = label("Try now", 14f, brand, bold = true).apply {
+            setPadding(dp(28), dp(10), dp(12), dp(4))
+            contentDescription = "Try to connect now"
+            setOnClickListener {
+                BridgeService.retryNow()
+                Toast.makeText(this@MainActivity, "Trying to connect…", Toast.LENGTH_SHORT).show()
+            }
+            visibility = View.GONE
+        }
+        root.addView(card(statusRow, statusDetail, retryButton))
 
         // Link selector: exactly one of three, chosen here and on the Mac.
         val selector = LinearLayout(this).apply {
@@ -187,6 +210,16 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { BridgeService.status.collect { render() } }
         lifecycleScope.launch { BridgeService.needsRepair.collect { render() } }
         lifecycleScope.launch { BridgeService.linkMode.collect { render() } }
+        lifecycleScope.launch { BridgeService.state.collect { renderStatus() } }
+        // The countdown and "since" line move on their own: redraw once a second while visible.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    renderStatus()
+                    delay(1_000)
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -217,11 +250,7 @@ class MainActivity : ComponentActivity() {
         val pairing = store.load()
         val text = if (pairing == null) "Not paired. Tap “Pair with Mac” and scan the code on your Mac." else BridgeService.status.value
         statusText.text = text
-        val connected = pairing != null && text.startsWith("Connected")
-        statusDot.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (connected) ok else if (pairing == null) Color.parseColor("#9AA1AE") else warn)
-        }
+        renderStatus()
         val selected = BridgeService.linkMode.value
         linkButtons.forEach { (mode, b) ->
             val on = mode == selected
@@ -239,5 +268,27 @@ class MainActivity : ComponentActivity() {
             else -> "Pair with a different Mac"
         }
         unpairButton.isEnabled = pairing != null
+    }
+
+    /** The dot or spinner, the detail line and "Try now". Cheap, so it runs every second. */
+    private fun renderStatus() {
+        if (!::statusText.isInitialized) return
+        val state = if (store.load() == null) LinkState(LinkPhase.NOT_PAIRED) else BridgeService.state.value
+        val view = StatusView.of(state, System.currentTimeMillis())
+        statusSpinner.visibility = if (view.spinner) View.VISIBLE else View.GONE
+        statusDot.visibility = if (view.spinner) View.GONE else View.VISIBLE
+        statusDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(
+                when (view.tone) {
+                    StatusView.Tone.OK -> ok
+                    StatusView.Tone.WARN, StatusView.Tone.BUSY -> warn
+                    StatusView.Tone.IDLE -> Color.parseColor("#9AA1AE")
+                },
+            )
+        }
+        statusDetail.text = view.detail
+        statusDetail.visibility = if (view.detail.isEmpty()) View.GONE else View.VISIBLE
+        retryButton.visibility = if (view.canRetryNow) View.VISIBLE else View.GONE
     }
 }

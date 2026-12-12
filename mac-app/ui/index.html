@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="links.js" defer></script>
   <script src="voicenote.js" defer></script>
+  <script src="status.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -41,8 +42,15 @@
             <li>Keep this window open until the phone says “Connected”.</li>
           </ol>
         </div>
-        <p class="hint">The code works once and expires in 10 minutes.</p>
-        <button id="pair-cancel" type="button">Cancel</button>
+        <div class="pair-progress" role="status" aria-live="polite">
+          <span id="pair-spinner" class="spinner" aria-hidden="true"></span>
+          <span id="pair-progress-text">Waiting for the phone to scan the code…</span>
+        </div>
+        <p id="pair-countdown" class="hint">The code works once.</p>
+        <div class="pair-actions">
+          <button id="pair-renew" class="primary" type="button" hidden>Show a new code</button>
+          <button id="pair-cancel" type="button">Cancel</button>
+        </div>
       </div>
 
       <p id="pair-error" class="error" role="alert" hidden></p>
@@ -54,9 +62,10 @@
     <aside class="sidebar">
       <header class="device">
         <span id="link-dot" class="dot" aria-hidden="true"></span>
-        <div class="device-text">
+        <div class="device-text" role="status" aria-live="polite">
           <strong id="phone-name">Phone</strong>
           <span id="link-text" class="muted">Offline</span>
+          <span id="link-detail" class="link-detail"></span>
         </div>
         <button id="unpair" class="unpair-pill" type="button" title="Disconnect this phone">
           <svg class="unpair-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-.9.9"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l.9-.9"/><path d="M4 4l16 16" class="slash"/></svg>

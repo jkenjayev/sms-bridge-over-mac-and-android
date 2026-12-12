@@ -93,6 +93,24 @@ class BridgeService : Service() {
         private val _status = MutableStateFlow("Not paired")
         val status: StateFlow<String> = _status
 
+        /** The phase behind [status], with timings for the screen's spinner and countdown. */
+        private val _state = MutableStateFlow(LinkState())
+        val state: StateFlow<LinkState> = _state
+
+        private val retryRequests = MutableStateFlow(0)
+
+        /** "Try now" on the screen: skips the wait before the next connect attempt. */
+        fun retryNow() {
+            retryRequests.value = retryRequests.value + 1
+        }
+
+        /** Moves to [phase], keeping when it began if it is the same phase. */
+        private fun enterPhase(phase: LinkPhase, retryAtMs: Long = 0) {
+            val current = _state.value
+            val since = if (current.phase == phase && current.sinceMs > 0) current.sinceMs else System.currentTimeMillis()
+            _state.value = LinkState(phase, since, retryAtMs)
+        }
+
         /** True when waiting has gone on long enough that re-pairing is the likely fix. */
         private val _needsRepair = MutableStateFlow(false)
         val needsRepair: StateFlow<Boolean> = _needsRepair
@@ -104,6 +122,7 @@ class BridgeService : Service() {
                 // Android may block starting from the background. Queued SMS are sent
                 // the next time the service runs (open the app, or after reboot).
                 _status.value = "Paused by Android. Open SMS Bridge to reconnect."
+                enterPhase(LinkPhase.PROBLEM)
             }
         }
 
@@ -111,6 +130,7 @@ class BridgeService : Service() {
             context.stopService(Intent(context, BridgeService::class.java))
             _status.value = "Not paired"
             _needsRepair.value = false
+            enterPhase(LinkPhase.NOT_PAIRED)
         }
     }
 
@@ -188,13 +208,14 @@ class BridgeService : Service() {
         ClipBridge.sender = { text -> sendLive(Envelopes.clipboardText(text)) }
         // Switching links in the app drops the current one; the loop then starts with the new choice.
         scope.launch { linkMode.drop(1).collect { link?.close(); wakeUp() } }
+        scope.launch { retryRequests.drop(1).collect { wakeUp() } }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (loopJob == null) {
             val stored = store.load()
             if (stored == null) {
-                setStatus("Not paired")
+                setStatus("Not paired", LinkPhase.NOT_PAIRED)
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -277,7 +298,9 @@ class BridgeService : Service() {
             val p = pairing ?: return
             val selected = linkMode.value
             if (next == null && selected == LinkMode.BLUETOOTH && BleLink.hasPermission(this)) {
-                setStatus("Waiting for ${p.macName} over Bluetooth…")
+                setStatus("Waiting for ${p.macName} over Bluetooth…", LinkPhase.CONNECTING)
+            } else if (next == null && _state.value.phase != LinkPhase.PROBLEM) {
+                enterPhase(LinkPhase.CONNECTING)
             }
             val won = next ?: race(p, selected, attempts(p, selected))
             next = null
@@ -286,6 +309,7 @@ class BridgeService : Service() {
                 next = serve(p, won)
                 val stable = System.currentTimeMillis() - startedAt >= ConnectionPlan.STABLE_SESSION_MS
                 failures = if (stable || next != null) 0 else failures + 1
+                if (next == null) setStatus("Reconnecting to ${p.macName}…", LinkPhase.CONNECTING)
                 // A link that keeps dropping right after it opens backs off like a failed one.
                 if (failures > 0) waitForChange(retryDelay(failures - 1))
                 continue
@@ -313,7 +337,12 @@ class BridgeService : Service() {
     /** Waits [ms], or less if the network or the Mac's address changes meanwhile. */
     private suspend fun waitForChange(ms: Long) {
         val seenAt = wake.value
+        val current = _state.value
+        if (current.phase == LinkPhase.CONNECTING || current.phase == LinkPhase.PROBLEM) {
+            _state.value = current.copy(retryAtMs = System.currentTimeMillis() + ms)
+        }
         withTimeoutOrNull(ms) { wake.first { it != seenAt } }
+        _state.value.let { if (it.retryAtMs != 0L) _state.value = it.copy(retryAtMs = 0) }
     }
 
     private fun wakeUp() {
@@ -485,10 +514,10 @@ class BridgeService : Service() {
         val p = pairing ?: return
         if (p.confirmed) {
             markLinked()
-            setStatus("Connected to ${p.macName} over $label")
+            setStatus("Connected to ${p.macName} over $label", LinkPhase.CONNECTED)
             enqueue(Envelopes.ping())
         } else {
-            setStatus("Pairing with ${p.macName}…")
+            setStatus("Pairing with ${p.macName}…", LinkPhase.PAIRING)
             val phonePublic = BridgeCrypto.publicFromSecret(p.phoneSecret)
             val proof = BridgeCrypto.pairingProof(p.token, phonePublic)
             sendRaw(Frames.pairRequest(phonePublic, deviceName(), proof))
@@ -522,7 +551,7 @@ class BridgeService : Service() {
                 store.save(confirmed)
                 pairing = confirmed
                 markLinked()
-                setStatus("Connected to ${confirmed.macName}")
+                setStatus("Connected to ${confirmed.macName}", LinkPhase.CONNECTED)
                 flush()
             }
             "send_sms" -> sender.send(
@@ -575,11 +604,12 @@ class BridgeService : Service() {
     private fun reportWaiting(p: StoredPairing, defaultText: String) {
         val advice = advisor.advice(p.confirmed, p.macName, System.currentTimeMillis(), defaultText)
         _needsRepair.value = advice.needsRepair
-        setStatus(advice.text)
+        setStatus(advice.text, if (advice.needsRepair) LinkPhase.PROBLEM else LinkPhase.CONNECTING)
     }
 
-    private fun setStatus(text: String) {
+    private fun setStatus(text: String, phase: LinkPhase) {
         _status.value = text
+        enterPhase(phase)
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text))
     }
 

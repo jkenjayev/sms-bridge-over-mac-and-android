@@ -172,5 +172,7 @@ fn copy_with_expiry(app: &AppHandle, code: String) -> bool {
 }
 
 pub fn emit_status(app: &AppHandle, state: &Arc<AppState>) {
-    let _ = app.emit("status", state.status());
+    let status = state.status();
+    crate::tray::update(app, &status);
+    let _ = app.emit("status", status);
 }
