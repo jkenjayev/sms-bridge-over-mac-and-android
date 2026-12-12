@@ -404,6 +404,15 @@ impl AppState {
         true
     }
 
+    /// Encrypts an envelope for the paired phone without sending it, for a link that must
+    /// probe itself (Bluetooth keep-alive). `None` when no phone is paired.
+    pub fn seal(&self, envelope: &Envelope) -> Option<Vec<u8>> {
+        let inner = self.lock();
+        let active = inner.active.as_ref()?;
+        let json = serde_json::to_vec(envelope).ok()?;
+        Some(Frame::Sealed(active.key.seal(&json, &crypto::aad(&active.pairing.pid))).encode())
+    }
+
     /// Encrypts and sends over the selected link, then the other open links, then the relay.
     /// Messages that need an acknowledgement are also kept and sent again until the phone confirms.
     pub fn send(&self, envelope: &Envelope) -> Result<(), String> {
@@ -681,6 +690,17 @@ mod tests {
         let gone = state.expire_unacked(Instant::now() + crate::delivery::GIVE_UP_AFTER);
         assert_eq!(gone.len(), 1);
         assert_eq!(gone[0].request_id.as_deref(), Some("r1"));
+    }
+
+    #[test]
+    fn seal_needs_a_pairing_and_does_not_queue() {
+        let unpaired = AppState::from_parts(None, LinkMode::Wifi);
+        assert!(unpaired.seal(&Envelope::new(Payload::Ping)).is_none());
+        let state = paired_state(LinkMode::Bluetooth);
+        let frame = state.seal(&Envelope::new(Payload::Ping)).expect("sealed");
+        assert!(matches!(Frame::decode(&frame), Ok(Frame::Sealed(_))));
+        let mut rx = open(&state, Transport::Bluetooth, 1);
+        assert!(rx.try_recv().is_err(), "sealing sends nothing");
     }
 
     #[test]

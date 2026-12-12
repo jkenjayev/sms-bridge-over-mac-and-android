@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
         root.addView(label("Your texts and verification codes, on your Mac.", 14f, muted).apply { setPadding(0, dp(2), 0, dp(16)) })
 
         // Status card: a dot when settled, a spinner while connecting or pairing.
-        statusDot = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(12); topMargin = dp(6) } }
+        statusDot = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(18); topMargin = dp(6) } }
         statusSpinner = ProgressBar(this).apply {
             isIndeterminate = true
             indeterminateTintList = android.content.res.ColorStateList.valueOf(warn)

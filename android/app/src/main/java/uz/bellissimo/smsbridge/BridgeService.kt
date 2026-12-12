@@ -551,7 +551,8 @@ class BridgeService : Service() {
                 store.save(confirmed)
                 pairing = confirmed
                 markLinked()
-                setStatus("Connected to ${confirmed.macName}", LinkPhase.CONNECTED)
+                val over = link?.label?.let { " over $it" }.orEmpty()
+                setStatus("Connected to ${confirmed.macName}$over", LinkPhase.CONNECTED)
                 flush()
             }
             "send_sms" -> sender.send(

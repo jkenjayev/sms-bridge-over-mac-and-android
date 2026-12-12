@@ -169,5 +169,6 @@ For each failure write: step number, phone model, Android version, macOS version
 - [ ] Phone: turn the Mac's Wi-Fi and Bluetooth off (or quit the Mac app). The phone shows "Reconnecting…", then a spinner with "Next try in N s" and **Try now**. Tap it: the attempt starts at once.
 - [ ] Mac sidebar: while the phone is away, a spinning ring and "Connecting to <phone>…"; after a minute an amber "Can't reach <phone> for 1 min". Send is disabled and the message box says it is waiting.
 - [ ] Mac menu bar icon: green dot when connected, amber while connecting, grey when unpaired; the menu's first line matches.
+- [ ] Connected over Bluetooth, force-stop SMS Bridge on the phone and open it again: it is connected again within about 40 s, without re-pairing.
 - [ ] Leave the pairing code open for 10 minutes: the code greys out and **Show a new code** works.
 

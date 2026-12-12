@@ -9,6 +9,7 @@
 - Connection and pairing progress on both apps: spinners while connecting or pairing, "Next try in 5 s" and **Try now** on the phone, a pairing countdown and "Phone found. Finishing pairing…" on the Mac, and a status dot on the Mac's menu bar icon. See `docs/changes/2026-12-12-connection-progress-ux.md`.
 
 ### Fixed
+- Mac no longer keeps a dead Bluetooth link after the phone app restarts: it pings every 10 s and drops a phone that is silent for 35 s, like Wi-Fi and USB.
 - Unpaired Mac now answers "not found", so the phone says at once that the Mac doesn't know it (it waited 3 minutes). With Bluetooth selected, the phone uses the first open link at once and moves to Bluetooth when it connects (it waited 10 s). Only one Bluetooth session at a time on the phone, and the Mac retries instead of reporting "paired with a different Mac" when it briefly sees two. See the follow-up in `docs/changes/2026-12-12-connection-reliability.md`.
 - SMS could be lost when the link dropped right after sending. Incoming SMS, send results and SMS sent from the Mac are now acknowledged and resent until confirmed; an SMS from the Mac that is not confirmed within 2 minutes shows as failed. New message `ack`. Update both apps together.
 

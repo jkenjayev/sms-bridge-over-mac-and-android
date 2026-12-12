@@ -19,6 +19,12 @@ Both apps now show what the connection is doing instead of a still line of text.
 **Mac menu bar**
 - The icon carries a status dot (green connected, amber connecting or pairing, grey not paired) and the menu's first line says the state, for example "Connected to Galaxy A23 over Bluetooth". The icon is only redrawn when that changes.
 
+## Also fixed: Mac held a dead Bluetooth link
+Found while testing this on the Galaxy A23. After the phone app was reinstalled (or killed) while connected over Bluetooth, Android kept the radio link up, so macOS still reported the phone as connected. The Mac never wrote unless it had something to send and had no idle limit on Bluetooth, so it kept the dead session for minutes and the phone could not get back in (still "Waiting… over Bluetooth" after 2.5 min).
+- The Mac now pings over Bluetooth every 10 s. A write to a phone whose Bluetooth service is gone fails at once and ends the session.
+- No frame from the phone for 35 s also ends it, the same limit as Wi-Fi and USB.
+- Phone: after pairing, the status names the link ("Connected to <Mac> over Bluetooth").
+
 ## Why
 Connecting and pairing gave no sign of progress: the user could not tell whether the app was working, stuck, or waiting for them.
 
